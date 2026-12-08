@@ -6,7 +6,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from llm.prompt import SYSTEM_PROMPT
 
@@ -63,13 +63,18 @@ def _read_usage_tokens(usage: Any) -> tuple[Optional[int], Optional[int]]:
     )
 
 
+def build_messages(interaction_state: str) -> List[Dict[str, str]]:
+    """The rendered prompt: the system prompt, then the Interaction State. Exactly what the model is sent."""
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": (interaction_state or "").strip()},
+    ]
+
+
 def _complete(client: Any, model: str, interaction_state: str, timeout_s: float) -> Any:
     kwargs: Dict[str, Any] = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": interaction_state},
-        ],
+        "messages": build_messages(interaction_state),
         "temperature": DEFAULT_TEMPERATURE,
         "stream": False,
         "response_format": {"type": "json_object"},

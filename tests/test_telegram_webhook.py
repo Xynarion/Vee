@@ -1,27 +1,21 @@
-"""M2 webhook — secret check, store via ingress, send say.text (mocked)."""
+"""Webhook — secret check, parse, delegate to handle_turn (mocked)."""
 
 from __future__ import annotations
 
-import json
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.telegram.webhook import router
-from lab.scenario import golden_decision
-from llm.fallback import FALLBACK_RESPONSE_TEXT
-from llm.infer import InferenceResult
-from memory.types import Turn
-from tests.test_format_reply import EVENT, TASK, build_testimony, items
+from api.telegram.webhook import TOOL_PLAN_FAILED_TEXT, VALIDATION_FAILED_TEXT, router
+from workflow.turn import TurnResult
 
 SECRET = "test-webhook-secret"
 
 
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+@pytest.fixture(name="client")
+def make_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", SECRET)
     app = FastAPI()
     app.include_router(router)
@@ -39,226 +33,52 @@ def _update(chat_id: int = 42, text: str = "hello memory") -> dict:
     }
 
 
+def test_gate_copy_exports() -> None:
+    assert "decision" in VALIDATION_FAILED_TEXT.lower()
+    assert "tools" in TOOL_PLAN_FAILED_TEXT.lower()
+
+
 def test_webhook_rejects_bad_secret(client: TestClient) -> None:
     response = client.post(
         "/telegram/webhook",
         json=_update(),
-        headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"},
+        headers={"X-Telegram-Bot-Api-Secret-Token": "nope"},
     )
     assert response.status_code == 401
 
 
 def test_webhook_ignores_non_text(client: TestClient) -> None:
-    response = client.post(
-        "/telegram/webhook",
-        json={"update_id": 2, "message": {"message_id": 1, "chat": {"id": 1}}},
-        headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
-    )
+    with patch("api.telegram.webhook.handle_turn", new_callable=AsyncMock) as handle:
+        response = client.post(
+            "/telegram/webhook",
+            json={"update_id": 1, "message": {"chat": {"id": 1}, "photo": []}},
+            headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
+        )
     assert response.status_code == 200
     assert response.json() == {"status": "ignored"}
+    handle.assert_not_awaited()
 
 
-def test_webhook_stores_and_stays_silent_without_say_text(client: TestClient) -> None:
-    turn = Turn(
-        user_id="usr_1",
-        channel_id="chn_1",
-        message_id="msg_1",
-        platform="telegram",
-        platform_user_id="42",
-        role="user",
-        text="hello memory",
-    )
-    state = SimpleNamespace(recent_turns=(), current_items=(), prompt="THE PLATE")
-    inferred = InferenceResult(
-        raw_text='{"judge":{},"plan":{"tool_calls":[]},"say":{"types":["silence"]}}',
-        model="Qwen/Qwen3.5-9B",
-        latency_s=1.2,
-    )
-    with (
-        patch("api.telegram.webhook.ingress_turn", return_value=turn) as ingress,
-        patch("api.telegram.webhook.assemble_interaction_state", return_value=state) as assemble,
-        patch("api.telegram.webhook.infer_decision", return_value=inferred) as infer,
-        patch("api.telegram.webhook.accept_model_output") as accept,
-        patch("api.telegram.webhook.execute_plan") as execute,
-        patch("api.telegram.webhook.send_message", new_callable=AsyncMock) as send,
-    ):
-        response = client.post(
-            "/telegram/webhook",
-            json=_update(chat_id=42, text="hello memory"),
-            headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
-        )
-
+def test_webhook_delegates_text_to_handle_turn(client: TestClient) -> None:
+    with patch("api.telegram.webhook.keep_typing") as typing:
+        typing.return_value.__aenter__ = AsyncMock(return_value=None)
+        typing.return_value.__aexit__ = AsyncMock(return_value=None)
+        with patch(
+            "api.telegram.webhook.handle_turn",
+            new_callable=AsyncMock,
+            return_value=TurnResult(status="ok"),
+        ) as handle:
+            response = client.post(
+                "/telegram/webhook",
+                json=_update(chat_id=42, text="hello memory"),
+                headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
+            )
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
-    ingress.assert_called_once_with(
-        platform="telegram",
-        platform_user_id="42",
-        role="user",
-        text="hello memory",
-    )
-    assemble.assert_called_once_with(turn)
-    infer.assert_called_once_with("THE PLATE")
-    accept.assert_called_once_with(inferred.raw_text)
-    execute.assert_called_once()
-    send.assert_not_awaited()
-
-
-def test_webhook_skips_inference_when_assemble_fails(client: TestClient) -> None:
-    turn = Turn(
-        user_id="usr_1",
-        channel_id="chn_1",
-        message_id="msg_1",
-        platform="telegram",
-        platform_user_id="42",
-        role="user",
-        text="hello memory",
-    )
-    with (
-        patch("api.telegram.webhook.ingress_turn", return_value=turn) as ingress,
-        patch(
-            "api.telegram.webhook.assemble_interaction_state",
-            side_effect=RuntimeError("db down"),
-        ),
-        patch("api.telegram.webhook.infer_decision") as infer,
-        patch("api.telegram.webhook.accept_model_output") as accept,
-        patch("api.telegram.webhook.send_message", new_callable=AsyncMock) as send,
-    ):
-        response = client.post(
-            "/telegram/webhook",
-            json=_update(chat_id=42, text="hello memory"),
-            headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
-        )
-
-    assert response.status_code == 200
-    infer.assert_not_called()
-    accept.assert_not_called()
-    ingress.assert_called_once_with(
-        platform="telegram",
-        platform_user_id="42",
-        role="user",
-        text="hello memory",
-    )
-    send.assert_not_awaited()
-
-
-def test_webhook_accepts_model_output(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
-    turn = Turn(
-        user_id="usr_1",
-        channel_id="chn_1",
-        message_id="msg_1",
-        platform="telegram",
-        platform_user_id="42",
-        role="user",
-        text="hello memory",
-    )
-    state = SimpleNamespace(recent_turns=(), current_items=(), prompt="THE PLATE")
-    inferred = InferenceResult(
-        raw_text=json.dumps(golden_decision()),
-        model="Qwen/Qwen3.5-9B",
-        latency_s=1.2,
-    )
-    with (
-        patch("api.telegram.webhook.ingress_turn", return_value=turn) as ingress,
-        patch("api.telegram.webhook.assemble_interaction_state", return_value=state),
-        patch("api.telegram.webhook.infer_decision", return_value=inferred),
-        patch("api.telegram.webhook.execute_plan") as execute,
-        patch("api.telegram.webhook.send_message", new_callable=AsyncMock),
-        caplog.at_level("INFO", logger="api.telegram.webhook"),
-    ):
-        response = client.post(
-            "/telegram/webhook",
-            json=_update(),
-            headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
-        )
-
-    assert response.status_code == 200
-    assert "decision accepted: say=['confirmation'] tool_calls=4" in caplog.text
-    execute.assert_called_once()
-    assert execute.call_args.kwargs["user_id"] == turn.user_id
-    assert execute.call_args.kwargs["message_id"] == turn.message_id
-    ingress.assert_any_call(
-        platform="telegram",
-        platform_user_id="42",
-        role="assistant",
-        text="Recorded:",
-    )
-
-
-def test_webhook_invalid_json_falls_back(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
-    turn = Turn(
-        user_id="usr_1",
-        channel_id="chn_1",
-        message_id="msg_1",
-        platform="telegram",
-        platform_user_id="42",
-        role="user",
-        text="hello memory",
-    )
-    state = SimpleNamespace(recent_turns=(), current_items=(), prompt="THE PLATE")
-    inferred = InferenceResult(raw_text="not json", model="Qwen/Qwen3.5-9B", latency_s=1.2)
-    with (
-        patch("api.telegram.webhook.ingress_turn", return_value=turn) as ingress,
-        patch("api.telegram.webhook.assemble_interaction_state", return_value=state),
-        patch("api.telegram.webhook.infer_decision", return_value=inferred),
-        patch("api.telegram.webhook.send_message", new_callable=AsyncMock) as send,
-        caplog.at_level("INFO", logger="api.telegram.webhook"),
-    ):
-        response = client.post(
-            "/telegram/webhook",
-            json=_update(),
-            headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
-        )
-
-    assert response.status_code == 200
-    assert "decision accepted: say=['clarification'] tool_calls=0" in caplog.text
-    send.assert_awaited_once_with(chat_id="42", text=FALLBACK_RESPONSE_TEXT)
-    ingress.assert_any_call(
-        platform="telegram",
-        platform_user_id="42",
-        role="assistant",
-        text=FALLBACK_RESPONSE_TEXT,
-    )
-
-
-def test_webhook_sends_testimony_list(client: TestClient) -> None:
-    turn = Turn(
-        user_id="usr_1",
-        channel_id="chn_1",
-        message_id="msg_1",
-        platform="telegram",
-        platform_user_id="42",
-        role="user",
-        text="what do i have today?",
-    )
-    state = SimpleNamespace(recent_turns=(), current_items=(), prompt="THE PLATE")
-    decision = build_testimony([EVENT, TASK])
-    inferred = InferenceResult(raw_text="{}", model="Qwen/Qwen3.5-9B", latency_s=1.2)
-    with (
-        patch("api.telegram.webhook.ingress_turn", return_value=turn) as ingress,
-        patch("api.telegram.webhook.assemble_interaction_state", return_value=state),
-        patch("api.telegram.webhook.infer_decision", return_value=inferred),
-        patch("api.telegram.webhook.accept_model_output", return_value=decision),
-        patch("api.telegram.webhook.execute_plan"),
-        patch("api.telegram.webhook.db_session") as db,
-        patch("api.telegram.webhook.load_testimony_items", return_value=items()) as load,
-        patch("api.telegram.webhook.send_message", new_callable=AsyncMock) as send,
-    ):
-        db.return_value.__enter__.return_value = None
-        response = client.post(
-            "/telegram/webhook",
-            json=_update(text="what do i have today?"),
-            headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
-        )
-
-    assert response.status_code == 200
-    load.assert_called_once_with(None, "usr_1", [EVENT, TASK])
-    send.assert_awaited_once_with(
-        chat_id="42",
-        text="What you have today: \n○ Family meeting\n• Finalize landing copy",
-    )
-    ingress.assert_any_call(
-        platform="telegram",
-        platform_user_id="42",
-        role="assistant",
-        text=f"What you have today\n{EVENT}\n{TASK}",
-    )
+    typing.assert_called_once_with("42")
+    handle.assert_awaited_once()
+    kwargs = handle.await_args.kwargs
+    assert kwargs["platform"] == "telegram"
+    assert kwargs["platform_user_id"] == "42"
+    assert kwargs["text"] == "hello memory"
+    assert callable(kwargs["send"])

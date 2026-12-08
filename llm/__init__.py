@@ -1,7 +1,7 @@
 """LLM contract — Decision schema, validate, fallback (not memory/ persistence)."""
 
-from llm.fallback import safe_fallback
-from llm.infer import InferenceError, InferenceResult, infer_decision
+from llm.fallback import build_safe_fallback
+from llm.infer import InferenceError, InferenceResult, build_messages, infer_decision
 from llm.schema import Decision, Judge, Plan, Say
 from llm.validate import (
     DecisionValidationError,
@@ -18,7 +18,8 @@ __all__ = [
     "InferenceError",
     "InferenceResult",
     "accept_model_output",
+    "build_messages",
     "infer_decision",
     "parse_and_validate",
-    "safe_fallback",
+    "build_safe_fallback",
 ]
