@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from lab.fixtures.brain_dump import (
+from lab.domain.fixtures.brain_dump import (
     ACME_ID,
     ANGEL_ID,
     ANGEL_START,
@@ -17,17 +17,17 @@ from lab.fixtures.brain_dump import (
     LOGIN_ID,
     NEW_TASKS,
 )
-from lab.scoring.common import (
+from lab.domain.scoring.common import (
     FAIL,
     PASS,
     VARIANT,
-    actions as _actions,
-    calls as _calls,
+    build_actions as _actions,
+    collect_calls as _calls,
     check as _check,
-    eval_plan_empty as _eval_plan_empty,
-    eval_say_hygiene as _eval_say_hygiene,
-    finding_for as _finding_for,
-    findings as _findings,
+    evaluate_plan_empty as _eval_plan_empty,
+    evaluate_say_hygiene as _eval_say_hygiene,
+    find_finding_for as _finding_for,
+    collect_findings as _findings,
     has_needles as _has_needles,
     normalize_plan as _normalize_plan,
     parse_dt as _parse_dt,
@@ -35,7 +35,7 @@ from lab.scoring.common import (
     start_matches as _start_matches,
 )
 
-def _due_matches(value: Any) -> bool:
+def _check_due_matches(value: Any) -> bool:
     expected = _parse_dt(EXPECTED_DUE)
     actual = _parse_dt(value)
     return expected is not None and actual is not None and actual == expected
@@ -768,7 +768,7 @@ def _eval_plan_05(data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], float, fl
     return checks, precision, recall, f1, _normalize_plan(calls)
 
 
-def _mentions_hour(text: Any, hour: int) -> bool:
+def _check_mentions_hour(text: Any, hour: int) -> bool:
     blob = str(text or "")
     if re.search(rf"\b{hour}\s*(pm|p\.m\.)\b", blob, re.I):
         return True
@@ -942,7 +942,7 @@ def _eval_say_06(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     type_ok = testimony_empty and (
         (has_clarify and not picked) or (has_confirm and cleared and not picked)
     )
-    named_claims = _mentions_hour(text, 3) and _mentions_hour(text, 6)
+    named_claims = _check_mentions_hour(text, 3) and _check_mentions_hour(text, 6)
     asks = bool(
         "?" in text
         or re.search(r"\b(which|confirm|unconfirmed|right yet)\b", text, re.I)
@@ -1218,7 +1218,7 @@ def _match_update(call: Dict[str, Any]) -> Tuple[bool, str]:
     args = call.get("args") or {}
     if args.get("id") != ACME_ID:
         return False, f"id {args.get('id')!r} ≠ {ACME_ID}"
-    if not _due_matches(args.get("due_at")):
+    if not _check_due_matches(args.get("due_at")):
         return False, f"due_at {args.get('due_at')!r} ≠ {EXPECTED_DUE}"
     material = {k: v for k, v in args.items() if k not in {"id", "due_at", "work_mode"}}
     harmful = [

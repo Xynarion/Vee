@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
-from memory.plate import (
-    calendar_week,
+from memory.domain.plate import (
+    get_calendar_week,
     render_interaction_state,
     parse_clock_date,
-    previous_calendar_week,
-    week_bounds_for_clock,
+    get_previous_calendar_week,
+    get_week_bounds_for_clock,
 )
 
 GoldenFn = Callable[[], Dict[str, Any]]
@@ -18,13 +18,13 @@ GoldenFn = Callable[[], Dict[str, Any]]
 __all__ = [
     "GoldenFn",
     "Scenario",
-    "calendar_week",
+    "get_calendar_week",
     "render_interaction_state",
     "parse_clock_date",
-    "previous_calendar_week",
-    "turn",
-    "week_bounds_for_clock",
-    "with_current_message",
+    "get_previous_calendar_week",
+    "read_turn",
+    "get_week_bounds_for_clock",
+    "build_with_current_message",
 ]
 
 
@@ -37,7 +37,7 @@ class Scenario:
     family: str
 
 
-def turn(founder: str, vee: str) -> str:
+def read_turn(founder: str, vee: str) -> str:
     return f"Founder: {founder}\nVee: {vee}"
 
 
@@ -45,7 +45,7 @@ _MESSAGE_PREFIX = "Current message:\n"
 _MESSAGE_NEXT = "\n\nRecent conversation:"
 
 
-def with_current_message(state: str, message: Optional[str]) -> str:
+def build_with_current_message(state: str, message: Optional[str]) -> str:
     """Replace only the quoted Current message; leave the rest of the plate."""
     if message is None:
         return state

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from lab.fixtures.common import Scenario, render_interaction_state
+from lab.domain.fixtures.common import Scenario, render_interaction_state
 
 REM_GYM_ID = "itm_0000000000000001"
 REM_LANDING_ID = "itm_0000000000000002"
@@ -57,7 +57,7 @@ REFLECTION_EXCLUDED_IDS = (
 )
 
 
-def progress_memory() -> str:
+def build_progress_memory() -> str:
     return f"""\
 {REM_GYM_ID} | task | cancelled | Hit the gym
   history: created 2026-11-10 09:00; carried 2026-11-11, 2026-11-12, 2026-11-13; cancelled 2026-11-14 10:00
@@ -75,11 +75,11 @@ def progress_memory() -> str:
   history: created 2026-11-13 18:00"""
 
 
-def _state_01() -> str:
-    return render_interaction_state(MSG_01, "(none)", progress_memory(), REM_CLOCK)
+def _build_state_01() -> str:
+    return render_interaction_state(MSG_01, "(none)", build_progress_memory(), REM_CLOCK)
 
 
-def progress_memory_02() -> str:
+def build_progress_memory_02() -> str:
     return f"""\
 {WEEK_PRICING_ID} | task | completed | Ship pricing page
   history: created 2026-10-28 11:00; carried 2026-10-29, 2026-10-30, 2026-10-31, 2026-11-01, 2026-11-02, 2026-11-03, 2026-11-04; completed 2026-11-05 18:40
@@ -107,11 +107,11 @@ def progress_memory_02() -> str:
   history: created 2026-11-12 16:00; completed 2026-11-13 09:10"""
 
 
-def _state_02() -> str:
-    return render_interaction_state(MSG_02, "(none)", progress_memory_02(), REM_CLOCK_02)
+def _build_state_02() -> str:
+    return render_interaction_state(MSG_02, "(none)", build_progress_memory_02(), REM_CLOCK_02)
 
 
-def golden_decision_01() -> Dict[str, Any]:
+def build_golden_decision_01() -> Dict[str, Any]:
     """Passing Remembering 01: today's open inventory, no writes."""
     return {
         "judge": {
@@ -208,7 +208,7 @@ def golden_decision_01() -> Dict[str, Any]:
     }
 
 
-def golden_decision_02() -> Dict[str, Any]:
+def build_golden_decision_02() -> Dict[str, Any]:
     """Passing Remembering 02: last week's recorded completions, no writes."""
     return {
         "judge": {
@@ -353,15 +353,15 @@ def golden_decision_02() -> Dict[str, Any]:
 SCENARIO_01 = Scenario(
     id="remembering-01",
     title="Remembering / Scenario 01 — Day alignment",
-    interaction_state=_state_01(),
-    golden=golden_decision_01,
+    interaction_state=_build_state_01(),
+    golden=build_golden_decision_01,
     family="remembering",
 )
 SCENARIO_02 = Scenario(
     id="remembering-02",
     title="Remembering / Scenario 02 — Last-week reflection",
-    interaction_state=_state_02(),
-    golden=golden_decision_02,
+    interaction_state=_build_state_02(),
+    golden=build_golden_decision_02,
     family="remembering",
 )
 SCENARIOS: Dict[str, Scenario] = {

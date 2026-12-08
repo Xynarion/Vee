@@ -1,0 +1,4 @@
+-r requirements.txt
+# Browser tests (tests/test_browser_escaping.py) drive Chromium through Playwright.
+# After installing: python -m playwright install chromium
+playwright>=1.60.0

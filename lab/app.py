@@ -1,4 +1,4 @@
-"""Vee Decision Lab — `uvicorn lab.app:app --port 8010`."""
+"""Vee Lab — one shell, three apps: `uvicorn lab.app:app --port 8010`."""
 
 from __future__ import annotations
 
@@ -6,14 +6,17 @@ import asyncio
 import csv
 import io
 import json
-import os
+import mimetypes
 from pathlib import Path
 from typing import Optional
+
+# Some Python builds omit .woff2; the Lab fonts need the right type or the browser ignores them.
+mimetypes.add_type("font/woff2", ".woff2")
 
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -26,24 +29,42 @@ from lab.runner import (  # noqa: E402
     DEFAULT_RUNS,
     DEFAULT_TIMEOUT_S,
     ExperimentManager,
-    _env_key,
-    _model,
-    public_settings,
+    _read_env_key,
+    _get_model,
+    read_public_settings,
 )
-from lab.periods import stats_from_runs
-from lab.scenario import get_scenario, list_scenarios, resolve_interaction_state
-from lab import store  # noqa: E402
+from lab.apps.access_bay.api import router as access_bay_router
+from lab.apps.overwatch.api import router as overwatch_router
+from lab.auth import Actor, get_access_token, check_login, get_optional_actor, require_token
+from lab.apps.tracer.api import router as tracer_router
+from lab.domain.scenario import get_scenario, list_scenarios, resolve_interaction_state
+from lab.repository import calibration as store  # noqa: E402
 
+# The one static folder every Lab app uses: index.html is the shell, each app has a subfolder.
 STATIC = Path(__file__).parent / "static"
-DB_PATH = Path(os.getenv("LAB_DB_PATH") or Path(__file__).parent / "data" / "lab.sqlite3")
 
 
-def _csv_cell(value: object) -> str:
+class RevalidatingStaticFiles(StaticFiles):
+    """Static files the browser must re-check every time, so a new theme or script is never stale.
+
+    The server still answers "unchanged" from the file's ETag, so nothing is re-sent needlessly."""
+
+    def file_response(self, *args, **kwargs):  # Starlette hook: the name is fixed by the framework
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+def _format_csv_cell(value: object) -> str:
     if value is None:
         return ""
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False)
+
+
+class LoginBody(BaseModel):
+    token: str = ""
 
 
 class StartBody(BaseModel):
@@ -60,31 +81,54 @@ class StartBody(BaseModel):
     message: Optional[str] = None
 
 
-def create_app(db_path: Path | None = None) -> FastAPI:
-    manager = ExperimentManager(db_path or DB_PATH)
+def create_app() -> FastAPI:
+    manager = ExperimentManager()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def manage_lifespan(app: FastAPI):
         yield
         await manager.close()
 
-    app = FastAPI(title="Vee Decision Lab", lifespan=lifespan)
+    app = FastAPI(title="Vee Lab", lifespan=manage_lifespan)
     app.state.manager = manager
 
-    @app.get("/api/meta")
-    def meta() -> dict:
-        current = store.load_experiment(manager.conn, manager.current_id()) if manager.current_id() else store.latest_experiment(manager.conn)
-        defaults = public_settings({})
+    @app.middleware("http")
+    async def ban_caching_of_lab_data(request: Request, call_next):
+        """Rosters and names must not sit in a browser or proxy cache."""
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    # Every Calibration Bay endpoint sits behind the Lab token.
+    guarded = APIRouter(dependencies=[Depends(require_token)])
+    @app.get("/health")
+    def read_health() -> dict:
+        return {"status": "ok"}
+
+    @app.post("/api/login")
+    async def login(body: LoginBody, request: Request) -> dict:
+        """The Airlock. Says yes or no and nothing else."""
+        if not get_access_token():
+            raise HTTPException(503, "The Lab is locked: LAB_ACCESS_TOKEN is not set on the server")
+        if not await check_login(request, body.token):
+            raise HTTPException(401, "That token does not open the Lab")
+        return {"ok": True}
+
+    @guarded.get("/api/meta")
+    def read_meta() -> dict:
+        current = store.load_experiment(manager.get_current_id()) if manager.get_current_id() else store.get_latest_experiment()
+        defaults = read_public_settings({})
         shown = get_scenario((current or {}).get("settings", {}).get("scenario") if current else defaults["scenario"])
         return {
-            "model": _model(),
+            "model": _get_model(),
             "scenario": shown.title,
-            "has_api_key": bool(_env_key()),
-            "mock_default": not bool(_env_key()),
+            "has_api_key": bool(_read_env_key()),
+            "mock_default": not bool(_read_env_key()),
             "defaults": defaults,
-            "running": manager.running(),
+            "running": manager.is_running(),
             "current": current,
-            "history": store.list_experiments(manager.conn),
+            "history": store.list_experiments(),
             "scenarios": list_scenarios(),
             "fixture": shown.interaction_state,
             "notes": [
@@ -98,44 +142,35 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             ],
         }
 
-    @app.post("/api/experiments")
-    async def start(body: StartBody) -> dict:
+    @guarded.post("/api/experiments")
+    async def start(body: StartBody, actor: Optional[Actor] = Depends(get_optional_actor)) -> dict:
         settings = body.model_dump()
         if settings.get("mock") is None:
-            settings["mock"] = not bool(_env_key())
+            settings["mock"] = not bool(_read_env_key())
         force = bool(settings.pop("force"))
         try:
-            exp = await manager.start(settings, force=force)
+            exp = await manager.start(
+                settings, force=force, user_id=actor.user_id if actor else None
+            )
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return exp
 
-    @app.post("/api/experiments/{exp_id}/stop")
+    @guarded.post("/api/experiments/{exp_id}/stop")
     async def stop(exp_id: str) -> dict:
         return await manager.stop(exp_id)
 
-    @app.get("/api/experiments/{exp_id}")
+    @guarded.get("/api/experiments/{exp_id}")
     def get_experiment(exp_id: str) -> dict:
-        exp = store.load_experiment(manager.conn, exp_id)
+        exp = store.load_experiment(exp_id)
         if not exp:
             raise HTTPException(404, "experiment not found")
-        exp["period_stats"] = stats_from_runs(exp.get("runs") or [])
         return exp
 
-    @app.get("/api/period-stats")
-    def period_stats(scenario: Optional[str] = None) -> dict:
-        shown = get_scenario(scenario)
-        runs = store.runs_for_scenario(manager.conn, shown.id)
-        return {
-            "scenario_id": shown.id,
-            "scenario_title": shown.title,
-            **stats_from_runs(runs),
-        }
-
-    @app.get("/api/experiments/{exp_id}/events")
-    async def events(exp_id: str, request: Request) -> StreamingResponse:
+    @guarded.get("/api/experiments/{exp_id}/events")
+    async def stream_events(exp_id: str, request: Request) -> StreamingResponse:
         q = await manager.subscribe(exp_id)
 
         async def gen():
@@ -160,9 +195,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    @app.get("/api/experiments/{exp_id}/export.json")
+    @guarded.get("/api/experiments/{exp_id}/export.json")
     def export_json(exp_id: str) -> dict:
-        exp = store.load_experiment(manager.conn, exp_id)
+        exp = store.load_experiment(exp_id)
         if not exp:
             raise HTTPException(404, "experiment not found")
         settings = exp.get("settings") or {}
@@ -191,9 +226,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             "runs": runs,
         }
 
-    @app.get("/api/experiments/{exp_id}/export.csv")
+    @guarded.get("/api/experiments/{exp_id}/export.csv")
     def export_csv(exp_id: str) -> StreamingResponse:
-        exp = store.load_experiment(manager.conn, exp_id)
+        exp = store.load_experiment(exp_id)
         if not exp:
             raise HTTPException(404, "experiment not found")
         check_ids: list[str] = []
@@ -264,8 +299,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 check_cells.extend(
                     [
                         row_check.get("status") or "",
-                        _csv_cell(row_check.get("expected")),
-                        _csv_cell(row_check.get("actual")),
+                        _format_csv_cell(row_check.get("expected")),
+                        _format_csv_cell(row_check.get("actual")),
                     ]
                 )
             writer.writerow(
@@ -301,11 +336,16 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             headers={"Content-Disposition": f"attachment; filename=vee-lab-{exp_id}.csv"},
         )
 
-    @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(STATIC / "index.html")
+    app.include_router(guarded)
+    app.include_router(access_bay_router)
+    app.include_router(tracer_router)
+    app.include_router(overwatch_router)
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    @app.get("/")
+    def serve_index() -> FileResponse:
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    app.mount("/static", RevalidatingStaticFiles(directory=STATIC), name="static")
     return app
 
 

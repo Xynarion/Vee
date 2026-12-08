@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 
-from lab.contract import parse_json, validate_decision
-from lab.evaluate import evaluate_decision
-from lab.scenario import (
-    golden_decision,
-    golden_decision_07,
+from lab.domain.contract import parse_json, validate_decision
+from lab.domain.evaluate import evaluate_decision
+from lab.domain.scenario import (
+    build_golden_decision,
+    build_golden_decision_07,
     golden_remembering_01,
     golden_remembering_02,
 )
@@ -20,7 +20,7 @@ def _score(payload) -> dict:
 
 
 def test_golden_is_schema_valid() -> None:
-    data, err = parse_json(json.dumps(golden_decision()))
+    data, err = parse_json(json.dumps(build_golden_decision()))
     assert err is None
     decision, errors = validate_decision(data)
     assert decision is not None, errors
@@ -41,7 +41,7 @@ def test_empty_output_fails() -> None:
 
 
 def test_fenced_json_accepted() -> None:
-    blob = "```json\n" + json.dumps(golden_decision()) + "\n```"
+    blob = "```json\n" + json.dumps(build_golden_decision()) + "\n```"
     data, err = parse_json(blob)
     assert err is None
     assert data["say"]["types"] == ["confirmation"]
@@ -61,28 +61,28 @@ def test_obsolete_intent_schema_is_not_schema_valid() -> None:
 
 
 def test_missing_responsibilities_reason_fails_schema() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     del payload["judge"]["understanding"]["responsibilities_reason"]
     ev = _score(payload)
     assert ev["gates"]["schema_valid"] is False
 
 
 def test_unknown_field_rejected() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["extra"] = True
     ev = _score(payload)
     assert ev["gates"]["schema_valid"] is False
 
 
 def test_invalid_tool_name_fails_schema() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"][0] = {"name": "delete_item", "args": {"id": "itm_0000000000000001"}}
     ev = _score(payload)
     assert ev["gates"]["schema_valid"] is False
 
 
 def test_silence_say_type_is_schema_valid() -> None:
-    payload = golden_decision_07()
+    payload = build_golden_decision_07()
     assert payload["say"]["types"] == ["silence"]
     data, err = parse_json(json.dumps(payload))
     assert err is None
@@ -158,7 +158,7 @@ def test_testimony_type_requires_payload() -> None:
 
 
 def test_testimony_payload_without_type_is_schema_valid() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["say"]["testimony"] = {
         "aim": "What remains to be dealt with.",
         "purpose_reason": "The founder asked what remains to be dealt with.",
@@ -179,7 +179,7 @@ def test_testimony_payload_without_type_is_schema_valid() -> None:
 
 
 def test_invalid_item_id_fails_schema() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"][0]["args"]["id"] = "Chase Acme"
     ev = _score(payload)
     assert ev["gates"]["schema_valid"] is False

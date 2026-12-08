@@ -6,10 +6,19 @@ import asyncio
 import inspect
 from pathlib import Path
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 
 from lab.app import create_app
 from lab.runner import ExperimentManager
+
+
+TOKEN = "test-lab-token"
+
+
+@pytest.fixture(autouse=True)
+def set_lab_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LAB_ACCESS_TOKEN", TOKEN)
 
 
 async def _wait(client: AsyncClient, exp_id: str, timeout: float = 12) -> dict:
@@ -23,14 +32,18 @@ async def _wait(client: AsyncClient, exp_id: str, timeout: float = 12) -> dict:
     raise AssertionError(f"experiment {exp_id} did not finish")
 
 
-def _client(tmp_path: Path):
-    app = create_app(tmp_path / "lab.sqlite3")
-    return app, AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+def _make_client(tmp_path: Path):
+    app = create_app()
+    return app, AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
 
 
 def test_mock_experiment_completes_and_exports(tmp_path: Path) -> None:
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             started = await client.post(
                 "/api/experiments",
@@ -87,12 +100,12 @@ def test_mock_experiment_completes_and_exports(tmp_path: Path) -> None:
             fresh = await _wait(client, again.json()["id"])
             assert fresh["status"] == "completed"
 
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_stop_prevents_additional_runs(tmp_path: Path) -> None:
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             started = await client.post(
                 "/api/experiments",
@@ -112,12 +125,12 @@ def test_stop_prevents_additional_runs(tmp_path: Path) -> None:
             # previous already stopped, so a new start is allowed
             assert busy.status_code in {200, 409}
 
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_concurrent_start_rejected_while_running(tmp_path: Path) -> None:
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             first = await client.post("/api/experiments", json={"runs": 40, "mock": True})
             assert first.status_code == 200
@@ -126,12 +139,12 @@ def test_concurrent_start_rejected_while_running(tmp_path: Path) -> None:
             await client.post(f"/api/experiments/{first.json()['id']}/stop")
             await _wait(client, first.json()["id"])
 
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_sse_emits_progress(tmp_path: Path) -> None:
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             started = await client.post("/api/experiments", json={"runs": 1, "mock": True})
             exp_id = started.json()["id"]
@@ -145,12 +158,12 @@ def test_sse_emits_progress(tmp_path: Path) -> None:
                         break
             assert seen, "expected SSE payloads"
 
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_reload_does_not_start_a_new_experiment(tmp_path: Path) -> None:
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             started = await client.post("/api/experiments", json={"runs": 1, "mock": True})
             exp_id = started.json()["id"]
@@ -160,24 +173,24 @@ def test_reload_does_not_start_a_new_experiment(tmp_path: Path) -> None:
             listed = meta["history"]
             assert listed[0]["id"] == exp_id
 
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_live_requires_key(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("TOGETHER_API_KEY", raising=False)
 
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             res = await client.post("/api/experiments", json={"runs": 1, "mock": False})
             assert res.status_code == 400
 
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_message_override_is_exported(tmp_path: Path) -> None:
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             started = await client.post(
                 "/api/experiments",
@@ -203,12 +216,12 @@ def test_message_override_is_exported(tmp_path: Path) -> None:
             csv = await client.get(f"/api/experiments/{exp['id']}/export.csv")
             assert "what did I complete today?" in csv.text
 
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_empty_message_keeps_scenario_text(tmp_path: Path) -> None:
-    async def main() -> None:
-        app, client = _client(tmp_path)
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
         async with client:
             started = await client.post(
                 "/api/experiments",
@@ -223,76 +236,7 @@ def test_empty_message_keeps_scenario_text(tmp_path: Path) -> None:
             )
             assert dumped.json()["settings"]["message"] is None
 
-    asyncio.run(main())
-
-
-def test_stats_from_runs_groups_other_periods() -> None:
-    from lab.periods import stats_from_runs
-
-    def _run(start: str, end: str) -> dict:
-        return {
-            "evaluation": {
-                "parsed": {
-                    "judge": {
-                        "understanding": {
-                            "requested_period": {"start": start, "end": end}
-                        }
-                    },
-                    "say": {"testimony": {"scope": {"start": start, "end": end}}},
-                }
-            }
-        }
-
-    stats = stats_from_runs(
-        [
-            _run("2026-11-08", "2026-11-14"),
-            _run("2026-11-08", "2026-11-14"),
-            _run("2026-11-09", "2026-11-15"),
-            {"evaluation": {}},
-        ]
-    )
-    assert stats["n"] == 3
-    assert stats["scope"][0] == {
-        "start": "2026-11-08",
-        "end": "2026-11-14",
-        "missing": False,
-        "count": 2,
-        "pct": 66.7,
-    }
-    assert stats["scope"][1]["start"] == "2026-11-09"
-    assert stats["scope"][1]["count"] == 1
-
-
-def test_period_stats_count_resolved_windows(tmp_path: Path) -> None:
-    from lab.scenario import LAST_WEEK_END, LAST_WEEK_START
-
-    async def main() -> None:
-        app, client = _client(tmp_path)
-        async with client:
-            started = await client.post(
-                "/api/experiments",
-                json={"runs": 2, "mock": True, "scenario": "remembering-02"},
-            )
-            assert started.status_code == 200, started.text
-            exp = await _wait(client, started.json()["id"])
-            loaded = await client.get(f"/api/experiments/{exp['id']}")
-            stats = loaded.json()["period_stats"]
-            assert stats["n"] == 2
-            assert stats["requested_period"][0]["start"] == LAST_WEEK_START
-            assert stats["requested_period"][0]["end"] == LAST_WEEK_END
-            assert stats["requested_period"][0]["count"] == 2
-            assert stats["scope"][0]["start"] == LAST_WEEK_START
-            assert stats["scope"][0]["end"] == LAST_WEEK_END
-            assert stats["scope"][0]["count"] == 2
-
-            across = await client.get("/api/period-stats?scenario=remembering-02")
-            assert across.status_code == 200, across.text
-            payload = across.json()
-            assert payload["scenario_id"] == "remembering-02"
-            assert payload["n"] == 2
-            assert payload["scope"][0]["count"] == 2
-
-    asyncio.run(main())
+    asyncio.run(run_main())
 
 
 def test_tools_are_never_executed() -> None:

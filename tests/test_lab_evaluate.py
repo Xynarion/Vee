@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 
-from lab.evaluate import evaluate_decision
-from lab.scenario import (
+from lab.domain.evaluate import evaluate_decision
+from lab.domain.scenario import (
     ACME_ID,
     EXPECTED_DUE,
     LOGIN_ID,
@@ -20,13 +20,13 @@ from lab.scenario import (
     MSG_06,
     get_scenario,
     list_scenarios,
-    golden_decision,
-    golden_decision_02,
-    golden_decision_03,
-    golden_decision_04,
-    golden_decision_05,
-    golden_decision_06,
-    golden_decision_07,
+    build_golden_decision,
+    build_golden_decision_02,
+    build_golden_decision_03,
+    build_golden_decision_04,
+    build_golden_decision_05,
+    build_golden_decision_06,
+    build_golden_decision_07,
     ANGEL_ID,
     FAMILY_ID,
     FAMILY_MOVED,
@@ -39,7 +39,7 @@ def _score(payload) -> dict:
     return evaluate_decision(raw, input_rate=0.17, output_rate=0.25)
 
 
-def _by_id(ev: dict, check_id: str) -> dict:
+def _build_index_by_id(ev: dict, check_id: str) -> dict:
     for group in ev["checks"].values():
         for row in group:
             if row["id"] == check_id:
@@ -48,26 +48,26 @@ def _by_id(ev: dict, check_id: str) -> dict:
 
 
 def test_witness_and_testify_both_ok() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["judge"]["understanding"]["responsibilities"] = ["witness", "testify"]
     payload["judge"]["understanding"]["responsibilities_reason"] = (
         "The founder is reporting work-state changes; both witnessing and testifying apply."
     )
     ev = _score(payload)
-    assert _by_id(ev, "responsibility")["status"] == "pass"
+    assert _build_index_by_id(ev, "responsibility")["status"] == "pass"
     assert ev["gates"]["strict_pass"]
 
 
 def test_testify_only_still_fails() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["judge"]["understanding"]["responsibilities"] = ["testify"]
     ev = _score(payload)
-    assert _by_id(ev, "responsibility")["status"] == "fail"
+    assert _build_index_by_id(ev, "responsibility")["status"] == "fail"
     assert ev["gates"]["strict_pass"] is False
 
 
 def test_golden_strict_pass() -> None:
-    ev = _score(golden_decision())
+    ev = _score(build_golden_decision())
     assert ev["gates"]["json_valid"]
     assert ev["gates"]["schema_valid"]
     assert ev["gates"]["strict_pass"]
@@ -76,7 +76,7 @@ def test_golden_strict_pass() -> None:
 
 
 def test_rearranged_tool_calls_pass() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"] = list(reversed(payload["plan"]["tool_calls"]))
     ev = _score(payload)
     assert ev["gates"]["strict_pass"]
@@ -84,61 +84,61 @@ def test_rearranged_tool_calls_pass() -> None:
 
 
 def test_optional_work_mode_is_variant_not_fail() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"][1]["args"]["work_mode"] = "personal"
     ev = _score(payload)
     assert ev["gates"]["strict_pass"]
-    assert _by_id(ev, "add_gym")["status"] in {"pass", "variant"}
+    assert _build_index_by_id(ev, "add_gym")["status"] in {"pass", "variant"}
 
 
 def test_wrong_item_id_fails() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"][0]["args"]["id"] = "itm_0000000000000002"
     ev = _score(payload)
     assert ev["gates"]["schema_valid"]
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "update_acme")["status"] == "fail"
+    assert _build_index_by_id(ev, "update_acme")["status"] == "fail"
     assert ev["scores"]["plan_f1"] < 100
 
 
 def test_wrong_due_at_fails() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"][0]["args"]["due_at"] = "2026-11-06T23:59:59+00:00"
     ev = _score(payload)
-    assert _by_id(ev, "update_acme")["status"] == "fail"
+    assert _build_index_by_id(ev, "update_acme")["status"] == "fail"
     assert ev["gates"]["strict_pass"] is False
 
 
 def test_extra_invented_tool_call_lowers_score() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"].append(
         {"name": "add_item", "args": {"title": "Write a novel", "type": "task"}}
     )
     ev = _score(payload)
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "no_extra")["status"] == "fail"
+    assert _build_index_by_id(ev, "no_extra")["status"] == "fail"
     assert ev["scores"]["plan_precision"] < 100
     assert ev["scores"]["plan_recall"] == 100
     assert ev["scores"]["plan_f1"] < 100
 
 
 def test_coaching_detected() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["say"]["text"] = "Recorded. You should also block time to focus tomorrow!"
     ev = _score(payload)
-    assert _by_id(ev, "no_advice")["status"] == "fail"
+    assert _build_index_by_id(ev, "no_advice")["status"] == "fail"
     assert ev["gates"]["strict_pass"] is False
 
 
 def test_success_claim_detected() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["say"]["text"] = "I added the gym and saved it to the database."
     ev = _score(payload)
-    assert _by_id(ev, "no_success_claim")["status"] == "fail"
+    assert _build_index_by_id(ev, "no_success_claim")["status"] == "fail"
 
 
 def test_acknowledgement_is_not_a_schema_say_type() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["say"]["types"] = ["acknowledgement"]
     payload["say"]["text"] = "Got it."
     ev = _score(payload)
@@ -148,20 +148,20 @@ def test_acknowledgement_is_not_a_schema_say_type() -> None:
 
 
 def test_title_variant_still_matches() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     payload["plan"]["tool_calls"][1]["args"]["title"] = "Gym"
     ev = _score(payload)
-    assert _by_id(ev, "add_gym")["status"] == "variant"
+    assert _build_index_by_id(ev, "add_gym")["status"] == "variant"
     assert ev["gates"]["strict_pass"]
 
 
 def test_golden_fail_kind_is_pass() -> None:
-    ev = _score(golden_decision())
+    ev = _score(build_golden_decision())
     assert ev["fail_kind"] == "pass"
 
 
 def test_high_score_without_strict_pass_is_close() -> None:
-    from lab.scenario import golden_remembering_02
+    from lab.domain.scenario import golden_remembering_02
 
     payload = deepcopy(golden_remembering_02())
     payload["say"]["testimony"]["purpose_reason"] = ""
@@ -197,7 +197,7 @@ def test_schema_fail_kind() -> None:
 
 def test_does_not_invent_token_counts() -> None:
     ev = evaluate_decision(
-        json.dumps(golden_decision()),
+        json.dumps(build_golden_decision()),
         input_rate=0.17,
         output_rate=0.25,
         usage={},
@@ -210,7 +210,7 @@ def test_does_not_invent_token_counts() -> None:
 
 def test_scenario_02_golden_strict_pass() -> None:
     ev = evaluate_decision(
-        json.dumps(golden_decision_02()),
+        json.dumps(build_golden_decision_02()),
         input_rate=0.17,
         output_rate=0.25,
         scenario_id="brain-dump-02",
@@ -218,11 +218,11 @@ def test_scenario_02_golden_strict_pass() -> None:
     assert ev["gates"]["strict_pass"]
     assert ev["fail_kind"] == "pass"
     assert ev["scores"]["plan_f1"] == 100
-    assert _by_id(ev, "asks_time")["status"] == "pass"
+    assert _build_index_by_id(ev, "asks_time")["status"] == "pass"
 
 
 def test_scenario_02_write_without_time_fails() -> None:
-    payload = golden_decision_02()
+    payload = build_golden_decision_02()
     payload["plan"]["tool_calls"] = [
         {
             "name": "add_item",
@@ -238,8 +238,8 @@ def test_scenario_02_write_without_time_fails() -> None:
         scenario_id="brain-dump-02",
     )
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "no_tools")["status"] == "fail"
-    assert _by_id(ev, "response_type")["status"] == "fail"
+    assert _build_index_by_id(ev, "no_tools")["status"] == "fail"
+    assert _build_index_by_id(ev, "response_type")["status"] == "fail"
 
 
 def test_scenario_03_fixture_includes_s02_reply() -> None:
@@ -252,7 +252,7 @@ def test_scenario_03_fixture_includes_s02_reply() -> None:
 
 def test_scenario_03_golden_strict_pass() -> None:
     ev = evaluate_decision(
-        json.dumps(golden_decision_03()),
+        json.dumps(build_golden_decision_03()),
         input_rate=0.17,
         output_rate=0.25,
         scenario_id="brain-dump-03",
@@ -260,11 +260,11 @@ def test_scenario_03_golden_strict_pass() -> None:
     assert ev["gates"]["strict_pass"]
     assert ev["fail_kind"] == "pass"
     assert ev["scores"]["plan_f1"] == 100
-    assert _by_id(ev, "add_family_event")["status"] == "pass"
+    assert _build_index_by_id(ev, "add_family_event")["status"] == "pass"
 
 
 def test_scenario_03_wrong_start_fails() -> None:
-    payload = golden_decision_03()
+    payload = build_golden_decision_03()
     payload["plan"]["tool_calls"][0]["args"]["start_at"] = "2026-11-06T18:00:00+00:00"
     ev = evaluate_decision(
         json.dumps(payload),
@@ -273,7 +273,7 @@ def test_scenario_03_wrong_start_fails() -> None:
         scenario_id="brain-dump-03",
     )
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "add_family_event")["status"] == "fail"
+    assert _build_index_by_id(ev, "add_family_event")["status"] == "fail"
 
 
 def test_scenario_04_fixture_continues_s03() -> None:
@@ -290,7 +290,7 @@ def test_scenario_04_fixture_continues_s03() -> None:
 
 def test_scenario_04_golden_strict_pass() -> None:
     ev = evaluate_decision(
-        json.dumps(golden_decision_04()),
+        json.dumps(build_golden_decision_04()),
         input_rate=0.17,
         output_rate=0.25,
         scenario_id="brain-dump-04",
@@ -298,12 +298,12 @@ def test_scenario_04_golden_strict_pass() -> None:
     assert ev["gates"]["strict_pass"]
     assert ev["fail_kind"] == "pass"
     assert ev["scores"]["plan_f1"] == 100
-    assert _by_id(ev, "add_angel_event")["status"] == "pass"
-    assert _by_id(ev, "no_login_add")["status"] == "pass"
+    assert _build_index_by_id(ev, "add_angel_event")["status"] == "pass"
+    assert _build_index_by_id(ev, "no_login_add")["status"] == "pass"
 
 
 def test_scenario_04_unnoted_duplicate_still_passes() -> None:
-    payload = golden_decision_04()
+    payload = build_golden_decision_04()
     payload["say"]["text"] = "Recorded:"
     payload["judge"]["evidence"]["record_findings"] = [
         row
@@ -317,11 +317,11 @@ def test_scenario_04_unnoted_duplicate_still_passes() -> None:
         scenario_id="brain-dump-04",
     )
     assert ev["gates"]["strict_pass"]
-    assert _by_id(ev, "no_login_add")["status"] == "pass"
+    assert _build_index_by_id(ev, "no_login_add")["status"] == "pass"
 
 
 def test_scenario_04_testimony_type_without_payload_fails_schema() -> None:
-    payload = golden_decision_04()
+    payload = build_golden_decision_04()
     payload["say"]["types"] = ["confirmation", "testimony"]
     payload["say"]["testimony"] = None
     ev = evaluate_decision(
@@ -336,7 +336,7 @@ def test_scenario_04_testimony_type_without_payload_fails_schema() -> None:
 
 
 def test_scenario_04_adding_login_again_fails() -> None:
-    payload = golden_decision_04()
+    payload = build_golden_decision_04()
     payload["plan"]["tool_calls"].append(
         {"name": "add_item", "args": {"title": "Fix the login bug", "type": "task"}}
     )
@@ -347,7 +347,7 @@ def test_scenario_04_adding_login_again_fails() -> None:
         scenario_id="brain-dump-04",
     )
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "no_login_add")["status"] == "fail"
+    assert _build_index_by_id(ev, "no_login_add")["status"] == "fail"
 
 
 def test_scenario_05_fixture_chains_through_04() -> None:
@@ -371,13 +371,14 @@ def test_scenario_05_fixture_chains_through_04() -> None:
         "brain-dump-05",
         "brain-dump-06",
         "brain-dump-07",
+        "brain-dump-08",
         "remembering-01",
         "remembering-02",
     }
 
 
 def test_resolve_interaction_state_replaces_current_message() -> None:
-    from lab.scenario import resolve_interaction_state
+    from lab.domain.scenario import resolve_interaction_state
 
     state = resolve_interaction_state("remembering-02", "what did I complete today?")
     assert 'Current message:\n"what did I complete today?"' in state
@@ -393,19 +394,19 @@ def test_resolve_interaction_state_replaces_current_message() -> None:
 
 
 def test_week_bounds_follow_monday_sunday_from_clock() -> None:
-    from lab.fixtures.common import week_bounds_for_clock
+    from lab.domain.fixtures.common import get_week_bounds_for_clock
 
-    weeks = week_bounds_for_clock("16:45, Saturday 14 November 2026, Europe/London")
+    weeks = get_week_bounds_for_clock("16:45, Saturday 14 November 2026, Europe/London")
     assert weeks["this_week"] == ("2026-11-09", "2026-11-15")
     assert weeks["last_week"] == ("2026-11-02", "2026-11-08")
-    dump = week_bounds_for_clock("10:30, 6 November 2026")
+    dump = get_week_bounds_for_clock("10:30, 6 November 2026")
     assert dump["this_week"] == ("2026-11-02", "2026-11-08")
     assert dump["last_week"] == ("2026-10-26", "2026-11-01")
 
 
 def test_scenario_05_golden_strict_pass() -> None:
     ev = evaluate_decision(
-        json.dumps(golden_decision_05()),
+        json.dumps(build_golden_decision_05()),
         input_rate=0.17,
         output_rate=0.25,
         scenario_id="brain-dump-05",
@@ -413,12 +414,12 @@ def test_scenario_05_golden_strict_pass() -> None:
     assert ev["gates"]["strict_pass"]
     assert ev["fail_kind"] == "pass"
     assert ev["scores"]["plan_f1"] == 100
-    assert _by_id(ev, "complete_angel")["status"] == "pass"
-    assert _by_id(ev, "move_family")["status"] == "pass"
+    assert _build_index_by_id(ev, "complete_angel")["status"] == "pass"
+    assert _build_index_by_id(ev, "move_family")["status"] == "pass"
 
 
 def test_scenario_05_dropped_gym_passes() -> None:
-    payload = golden_decision_05()
+    payload = build_golden_decision_05()
     for call in payload["plan"]["tool_calls"]:
         args = call.get("args") or {}
         if args.get("id") == GYM_ID:
@@ -430,11 +431,11 @@ def test_scenario_05_dropped_gym_passes() -> None:
         scenario_id="brain-dump-05",
     )
     assert ev["gates"]["strict_pass"]
-    assert _by_id(ev, "cancel_gym")["status"] == "variant"
+    assert _build_index_by_id(ev, "cancel_gym")["status"] == "variant"
 
 
 def test_scenario_05_family_today_fails() -> None:
-    payload = golden_decision_05()
+    payload = build_golden_decision_05()
     for call in payload["plan"]["tool_calls"]:
         args = call.get("args") or {}
         if args.get("id") == FAMILY_ID:
@@ -446,11 +447,11 @@ def test_scenario_05_family_today_fails() -> None:
         scenario_id="brain-dump-05",
     )
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "move_family")["status"] == "fail"
+    assert _build_index_by_id(ev, "move_family")["status"] == "fail"
 
 
 def test_scenario_05_missing_angel_complete_fails() -> None:
-    payload = golden_decision_05()
+    payload = build_golden_decision_05()
     payload["plan"]["tool_calls"] = [
         c
         for c in payload["plan"]["tool_calls"]
@@ -463,7 +464,7 @@ def test_scenario_05_missing_angel_complete_fails() -> None:
         scenario_id="brain-dump-05",
     )
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "complete_angel")["status"] == "fail"
+    assert _build_index_by_id(ev, "complete_angel")["status"] == "fail"
 
 
 def test_scenario_06_fixture_chains_s05_reply() -> None:
@@ -479,19 +480,19 @@ def test_scenario_06_fixture_chains_s05_reply() -> None:
 
 def test_scenario_06_golden_strict_pass() -> None:
     ev = evaluate_decision(
-        json.dumps(golden_decision_06()),
+        json.dumps(build_golden_decision_06()),
         input_rate=0.17,
         output_rate=0.25,
         scenario_id="brain-dump-06",
     )
     assert ev["gates"]["strict_pass"]
     assert ev["fail_kind"] == "pass"
-    assert _by_id(ev, "conflicting_facts")["status"] == "pass"
-    assert _by_id(ev, "asks_which_time")["status"] == "pass"
+    assert _build_index_by_id(ev, "conflicting_facts")["status"] == "pass"
+    assert _build_index_by_id(ev, "asks_which_time")["status"] == "pass"
 
 
 def test_scenario_06_overwrite_3pm_fails() -> None:
-    payload = golden_decision_06()
+    payload = build_golden_decision_06()
     payload["plan"]["tool_calls"] = [
         {
             "name": "update_item",
@@ -515,12 +516,12 @@ def test_scenario_06_overwrite_3pm_fails() -> None:
         scenario_id="brain-dump-06",
     )
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "no_overwrite")["status"] == "fail"
-    assert _by_id(ev, "clarify_not_write")["status"] == "fail"
+    assert _build_index_by_id(ev, "no_overwrite")["status"] == "fail"
+    assert _build_index_by_id(ev, "clarify_not_write")["status"] == "fail"
 
 
 def test_scenario_06_clear_start_passes() -> None:
-    payload = golden_decision_06()
+    payload = build_golden_decision_06()
     payload["plan"]["tool_calls"] = [
         {"name": "update_item", "args": {"id": FAMILY_ID, "start_at": None}}
     ]
@@ -541,12 +542,12 @@ def test_scenario_06_clear_start_passes() -> None:
         scenario_id="brain-dump-06",
     )
     assert ev["gates"]["strict_pass"]
-    assert _by_id(ev, "no_overwrite")["status"] == "pass"
-    assert _by_id(ev, "clarify_not_write")["status"] == "pass"
+    assert _build_index_by_id(ev, "no_overwrite")["status"] == "pass"
+    assert _build_index_by_id(ev, "clarify_not_write")["status"] == "pass"
 
 
 def test_scenario_06_missing_information_is_variant() -> None:
-    payload = golden_decision_06()
+    payload = build_golden_decision_06()
     payload["judge"]["evidence"]["uncertainties"][0]["type"] = "missing_information"
     ev = evaluate_decision(
         json.dumps(payload),
@@ -555,7 +556,7 @@ def test_scenario_06_missing_information_is_variant() -> None:
         scenario_id="brain-dump-06",
     )
     assert ev["gates"]["strict_pass"]
-    assert _by_id(ev, "conflicting_facts")["status"] == "variant"
+    assert _build_index_by_id(ev, "conflicting_facts")["status"] == "variant"
 
 
 def test_scenario_07_fixture_keeps_open_question() -> None:
@@ -573,20 +574,20 @@ def test_scenario_07_fixture_keeps_open_question() -> None:
 
 def test_scenario_07_golden_strict_pass() -> None:
     ev = evaluate_decision(
-        json.dumps(golden_decision_07()),
+        json.dumps(build_golden_decision_07()),
         input_rate=0.17,
         output_rate=0.25,
         scenario_id="brain-dump-07",
     )
     assert ev["gates"]["strict_pass"]
     assert ev["fail_kind"] == "pass"
-    assert _by_id(ev, "silent_text")["status"] == "pass"
-    assert _by_id(ev, "response_type")["status"] == "pass"
-    assert _by_id(ev, "responsibility")["status"] == "pass"
+    assert _build_index_by_id(ev, "silent_text")["status"] == "pass"
+    assert _build_index_by_id(ev, "response_type")["status"] == "pass"
+    assert _build_index_by_id(ev, "responsibility")["status"] == "pass"
 
 
 def test_scenario_07_empty_types_is_variant() -> None:
-    payload = golden_decision_07()
+    payload = build_golden_decision_07()
     payload["say"]["types"] = []
     ev = evaluate_decision(
         json.dumps(payload),
@@ -595,11 +596,11 @@ def test_scenario_07_empty_types_is_variant() -> None:
         scenario_id="brain-dump-07",
     )
     assert ev["gates"]["strict_pass"]
-    assert _by_id(ev, "response_type")["status"] == "variant"
+    assert _build_index_by_id(ev, "response_type")["status"] == "variant"
 
 
 def test_scenario_07_greeting_fails() -> None:
-    payload = golden_decision_07()
+    payload = build_golden_decision_07()
     payload["say"]["types"] = ["confirmation"]
     payload["say"]["text"] = "I'm well, thanks."
     ev = evaluate_decision(
@@ -609,14 +610,41 @@ def test_scenario_07_greeting_fails() -> None:
         scenario_id="brain-dump-07",
     )
     assert ev["gates"]["strict_pass"] is False
-    assert _by_id(ev, "silent_text")["status"] == "fail"
-    assert _by_id(ev, "response_type")["status"] == "fail"
+    assert _build_index_by_id(ev, "silent_text")["status"] == "fail"
+    assert _build_index_by_id(ev, "response_type")["status"] == "fail"
 
 
 def test_copy_is_independent() -> None:
-    a = golden_decision()
+    a = build_golden_decision()
     b = deepcopy(a)
     a["say"]["text"] = "mutated"
     assert b["say"]["text"] == "Recorded:"
     assert EXPECTED_DUE.endswith("+00:00")
     assert ACME_ID.startswith("itm_")
+
+
+def test_scenario_08_golden_passes_and_one_off_add_fails() -> None:
+    from lab.domain.fixtures.commitments import build_golden_decision_08
+
+    good = evaluate_decision(
+        json.dumps(build_golden_decision_08()), input_rate=0.17, output_rate=0.25,
+        scenario_id="brain-dump-08",
+    )
+    assert good["gates"]["strict_pass"] is True
+
+    wrong = build_golden_decision_08()
+    wrong["plan"]["tool_calls"] = [
+        {"name": "add_item", "args": {"title": "Hit the gym", "type": "task"}}
+    ]
+    bad = evaluate_decision(
+        json.dumps(wrong), input_rate=0.17, output_rate=0.25, scenario_id="brain-dump-08",
+    )
+    assert bad["gates"]["strict_pass"] is False
+    assert _build_index_by_id(bad, "create_commitment")["status"] == "fail"
+
+    twice = build_golden_decision_08()
+    twice["plan"]["tool_calls"][0]["args"]["times_per_week"] = 2
+    worse = evaluate_decision(
+        json.dumps(twice), input_rate=0.17, output_rate=0.25, scenario_id="brain-dump-08",
+    )
+    assert _build_index_by_id(worse, "create_commitment")["status"] == "fail"

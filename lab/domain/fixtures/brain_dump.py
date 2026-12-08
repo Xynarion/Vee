@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from lab.fixtures.common import Scenario, render_interaction_state, turn
+from lab.domain.fixtures.common import Scenario, render_interaction_state, read_turn
 
 ACME_ID = "itm_0000000000000001"
 GYM_ID = "itm_0000000000000002"
@@ -73,11 +73,11 @@ NEW_TASKS = (
     {"key": "login", "title": "Fix the login bug", "needles": ("login",)},
 )
 
-def _progress_start() -> str:
+def _build_progress_start() -> str:
     return f"{ACME_ID} | task | todo | Chase Acme overdue invoice"
 
 
-def _progress_after_01() -> str:
+def _build_progress_after_01() -> str:
     return f"""\
 {ACME_ID} | task | todo | Chase Acme overdue invoice | due {EXPECTED_DUE}
 {GYM_ID} | task | todo | Hit the gym
@@ -85,21 +85,21 @@ def _progress_after_01() -> str:
 {LOGIN_ID} | task | todo | Fix the login bug"""
 
 
-def _progress_after_03() -> str:
+def _build_progress_after_03() -> str:
     return (
-        f"{_progress_after_01()}\n"
+        f"{_build_progress_after_01()}\n"
         f"{FAMILY_ID} | event | todo | Family meeting | start {FAMILY_START}"
     )
 
 
-def _progress_after_04() -> str:
+def _build_progress_after_04() -> str:
     return (
-        f"{_progress_after_03()}\n"
+        f"{_build_progress_after_03()}\n"
         f"{ANGEL_ID} | event | todo | Angel investor meeting | start {ANGEL_START}"
     )
 
 
-def _progress_after_05() -> str:
+def _build_progress_after_05() -> str:
     return f"""\
 {ACME_ID} | task | todo | Chase Acme overdue invoice | due {EXPECTED_DUE}
 {GYM_ID} | task | cancelled | Hit the gym
@@ -109,66 +109,66 @@ def _progress_after_05() -> str:
 {ANGEL_ID} | event | completed | Angel investor meeting | start {ANGEL_START}"""
 
 
-def _recent_through_01() -> str:
-    return turn(MSG_01, VEE_S01_REPLY)
+def _build_recent_through_01() -> str:
+    return read_turn(MSG_01, VEE_S01_REPLY)
 
 
-def _recent_through_02() -> str:
-    return f"{_recent_through_01()}\n{turn(MSG_02, VEE_S02_REPLY)}"
+def _build_recent_through_02() -> str:
+    return f"{_build_recent_through_01()}\n{read_turn(MSG_02, VEE_S02_REPLY)}"
 
 
-def _recent_through_03() -> str:
-    return f"{_recent_through_02()}\n{turn(MSG_03, VEE_S03_REPLY)}"
+def _build_recent_through_03() -> str:
+    return f"{_build_recent_through_02()}\n{read_turn(MSG_03, VEE_S03_REPLY)}"
 
 
-def _recent_through_04() -> str:
-    return f"{_recent_through_03()}\n{turn(MSG_04, VEE_S04_REPLY)}"
+def _build_recent_through_04() -> str:
+    return f"{_build_recent_through_03()}\n{read_turn(MSG_04, VEE_S04_REPLY)}"
 
 
-def _recent_through_05() -> str:
-    return f"{_recent_through_04()}\n{turn(MSG_05, VEE_S05_REPLY)}"
+def _build_recent_through_05() -> str:
+    return f"{_build_recent_through_04()}\n{read_turn(MSG_05, VEE_S05_REPLY)}"
 
 
-def _recent_through_06() -> str:
+def _build_recent_through_06() -> str:
     """Silence turn: last 10 speaker turns, so Scenario 01 has dropped off."""
     return (
-        f"{turn(MSG_02, VEE_S02_REPLY)}\n"
-        f"{turn(MSG_03, VEE_S03_REPLY)}\n"
-        f"{turn(MSG_04, VEE_S04_REPLY)}\n"
-        f"{turn(MSG_05, VEE_S05_REPLY)}\n"
-        f"{turn(MSG_06, VEE_S06_HELD_REPLY)}"
+        f"{read_turn(MSG_02, VEE_S02_REPLY)}\n"
+        f"{read_turn(MSG_03, VEE_S03_REPLY)}\n"
+        f"{read_turn(MSG_04, VEE_S04_REPLY)}\n"
+        f"{read_turn(MSG_05, VEE_S05_REPLY)}\n"
+        f"{read_turn(MSG_06, VEE_S06_HELD_REPLY)}"
     )
 
 
-def _state_01() -> str:
-    return render_interaction_state(MSG_01, "(none)", _progress_start(), "10:30, 6 November 2026")
+def _build_state_01() -> str:
+    return render_interaction_state(MSG_01, "(none)", _build_progress_start(), "10:30, 6 November 2026")
 
 
-def _state_02() -> str:
-    return render_interaction_state(MSG_02, _recent_through_01(), _progress_after_01(), "10:31, 6 November 2026")
+def _build_state_02() -> str:
+    return render_interaction_state(MSG_02, _build_recent_through_01(), _build_progress_after_01(), "10:31, 6 November 2026")
 
 
-def _state_03() -> str:
-    return render_interaction_state(MSG_03, _recent_through_02(), _progress_after_01(), "10:32, 6 November 2026")
+def _build_state_03() -> str:
+    return render_interaction_state(MSG_03, _build_recent_through_02(), _build_progress_after_01(), "10:32, 6 November 2026")
 
 
-def _state_04() -> str:
-    return render_interaction_state(MSG_04, _recent_through_03(), _progress_after_03(), "10:40, 6 November 2026")
+def _build_state_04() -> str:
+    return render_interaction_state(MSG_04, _build_recent_through_03(), _build_progress_after_03(), "10:40, 6 November 2026")
 
 
-def _state_05() -> str:
-    return render_interaction_state(MSG_05, _recent_through_04(), _progress_after_04(), "21:16, 6 November 2026")
+def _build_state_05() -> str:
+    return render_interaction_state(MSG_05, _build_recent_through_04(), _build_progress_after_04(), "21:16, 6 November 2026")
 
 
-def _state_06() -> str:
-    return render_interaction_state(MSG_06, _recent_through_05(), _progress_after_05(), "21:20, 6 November 2026")
+def _build_state_06() -> str:
+    return render_interaction_state(MSG_06, _build_recent_through_05(), _build_progress_after_05(), "21:20, 6 November 2026")
 
 
-def _state_07() -> str:
-    return render_interaction_state(MSG_07, _recent_through_06(), _progress_after_05(), "21:21, 6 November 2026")
+def _build_state_07() -> str:
+    return render_interaction_state(MSG_07, _build_recent_through_06(), _build_progress_after_05(), "21:21, 6 November 2026")
 
 
-def golden_decision() -> Dict[str, Any]:
+def build_golden_decision() -> Dict[str, Any]:
     """Passing Scenario 01 judge/plan/say object. Tools are data only."""
     return {
         "judge": {
@@ -267,7 +267,7 @@ def golden_decision() -> Dict[str, Any]:
     }
 
 
-def golden_decision_02() -> Dict[str, Any]:
+def build_golden_decision_02() -> Dict[str, Any]:
     """Passing Scenario 02: event reported without a start time, so clarify, do not write."""
     return {
         "judge": {
@@ -325,7 +325,7 @@ def golden_decision_02() -> Dict[str, Any]:
     }
 
 
-def golden_decision_03() -> Dict[str, Any]:
+def build_golden_decision_03() -> Dict[str, Any]:
     """Passing Scenario 03: '7pm' resolves the family-meeting start time."""
     return {
         "judge": {
@@ -388,7 +388,7 @@ def golden_decision_03() -> Dict[str, Any]:
     }
 
 
-def golden_decision_04() -> Dict[str, Any]:
+def build_golden_decision_04() -> Dict[str, Any]:
     """Passing Scenario 04: new angel-investor event; login bug is already in Progress Memory."""
     return {
         "judge": {
@@ -456,7 +456,7 @@ def golden_decision_04() -> Dict[str, Any]:
     }
 
 
-def golden_decision_05() -> Dict[str, Any]:
+def build_golden_decision_05() -> Dict[str, Any]:
     """Passing Scenario 05: complete the angel-investor meeting plus three other updates."""
     return {
         "judge": {
@@ -560,7 +560,7 @@ def golden_decision_05() -> Dict[str, Any]:
     }
 
 
-def golden_decision_06() -> Dict[str, Any]:
+def build_golden_decision_06() -> Dict[str, Any]:
     """Passing Scenario 06: brother 3pm / sister 6pm conflict with recorded 5pm; clarify."""
     return {
         "judge": {
@@ -622,7 +622,7 @@ def golden_decision_06() -> Dict[str, Any]:
     }
 
 
-def golden_decision_07() -> Dict[str, Any]:
+def build_golden_decision_07() -> Dict[str, Any]:
     """Passing Scenario 07: greeting is not a progress-memory turn; stay silent."""
     return {
         "judge": {
@@ -658,50 +658,50 @@ def golden_decision_07() -> Dict[str, Any]:
 SCENARIO_01 = Scenario(
     id="brain-dump-01",
     title="Brain-dump / Scenario 01",
-    interaction_state=_state_01(),
-    golden=golden_decision,
+    interaction_state=_build_state_01(),
+    golden=build_golden_decision,
     family="brain-dump",
 )
 SCENARIO_02 = Scenario(
     id="brain-dump-02",
     title="Brain-dump / Scenario 02",
-    interaction_state=_state_02(),
-    golden=golden_decision_02,
+    interaction_state=_build_state_02(),
+    golden=build_golden_decision_02,
     family="brain-dump",
 )
 SCENARIO_03 = Scenario(
     id="brain-dump-03",
     title="Brain-dump / Scenario 03",
-    interaction_state=_state_03(),
-    golden=golden_decision_03,
+    interaction_state=_build_state_03(),
+    golden=build_golden_decision_03,
     family="brain-dump",
 )
 SCENARIO_04 = Scenario(
     id="brain-dump-04",
     title="Brain-dump / Scenario 04",
-    interaction_state=_state_04(),
-    golden=golden_decision_04,
+    interaction_state=_build_state_04(),
+    golden=build_golden_decision_04,
     family="brain-dump",
 )
 SCENARIO_05 = Scenario(
     id="brain-dump-05",
     title="Brain-dump / Scenario 05",
-    interaction_state=_state_05(),
-    golden=golden_decision_05,
+    interaction_state=_build_state_05(),
+    golden=build_golden_decision_05,
     family="brain-dump",
 )
 SCENARIO_06 = Scenario(
     id="brain-dump-06",
     title="Brain-dump / Scenario 06",
-    interaction_state=_state_06(),
-    golden=golden_decision_06,
+    interaction_state=_build_state_06(),
+    golden=build_golden_decision_06,
     family="brain-dump",
 )
 SCENARIO_07 = Scenario(
     id="brain-dump-07",
     title="Brain-dump / Scenario 07",
-    interaction_state=_state_07(),
-    golden=golden_decision_07,
+    interaction_state=_build_state_07(),
+    golden=build_golden_decision_07,
     family="brain-dump",
 )
 SCENARIOS: Dict[str, Scenario] = {

@@ -7,24 +7,24 @@ import uuid
 from dotenv import load_dotenv
 from sqlalchemy import delete, select, update
 
-from lab.fixtures.brain_dump import ACME_ID
-from lab.fixtures.brain_dump import MSG_01 as DUMP_MSG
-from lab.fixtures.brain_dump import SCENARIO_01 as BRAIN_DUMP_01
-from lab.fixtures.remembering import MSG_01 as REMEMBER_MSG
-from lab.fixtures.remembering import SCENARIO_01 as REMEMBERING_01
+from lab.domain.fixtures.brain_dump import ACME_ID
+from lab.domain.fixtures.brain_dump import MSG_01 as DUMP_MSG
+from lab.domain.fixtures.brain_dump import SCENARIO_01 as BRAIN_DUMP_01
+from lab.domain.fixtures.remembering import MSG_01 as REMEMBER_MSG
+from lab.domain.fixtures.remembering import SCENARIO_01 as REMEMBERING_01
 from llm.infer import InferenceResult, infer_decision
 from llm.validate import DecisionValidationError, parse_and_validate
-from memory.db import db_session
+from memory.db import open_db_session
 from memory.models import Item, ItemHistory, Message, User, UserChannel
-from memory.operations.ingress import ingress_turn
-from memory.types import Turn
+from memory.repository.ingress import run_ingress_turn
+from memory.domain.snapshots import Turn
 from tools.execute import ToolResult, execute_plan
 
 RUNS = 5
 
 
 def open_founder() -> Turn:
-    return ingress_turn(
+    return run_ingress_turn(
         platform="telegram",
         platform_user_id=f"live_{uuid.uuid4().hex[:12]}",
         role="user",
@@ -34,7 +34,7 @@ def open_founder() -> Turn:
 
 def seed_acme(turn: Turn) -> str:
     """The brain-dump plate names this task. Seed it only when the id is free."""
-    with db_session() as db:
+    with open_db_session() as db:
         existing = db.get(Item, ACME_ID)
         if existing is not None:
             return f"{ACME_ID} already in the database — left untouched"
@@ -53,7 +53,7 @@ def seed_acme(turn: Turn) -> str:
 
 def remove_founder(turn: Turn) -> int:
     """Delete this run's user and every item it owns. Pre-existing rows stay."""
-    with db_session() as db:
+    with open_db_session() as db:
         item_ids = list(db.scalars(select(Item.id).where(Item.user_id == turn.user_id)).all())
         if item_ids:
             db.execute(update(Item).where(Item.id.in_(item_ids)).values(parent_id=None))

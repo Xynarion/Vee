@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 load_dotenv()
 
 from api.inspector.routes import router
-from memory.db import db_session
-from memory.operations.ingress import ingress_turn
-from memory.types import Turn
+from memory.db import open_db_session
+from memory.repository.ingress import run_ingress_turn
+from memory.domain.snapshots import Turn
 from tools.add_item import AddItemArgs
 from tools.add_item import run as run_add_item
 from tools.update_item import UpdateItemArgs
@@ -32,7 +32,7 @@ needs_db = pytest.mark.skipif(
 
 
 def open_founder(text: str = "record this") -> Turn:
-    return ingress_turn(
+    return run_ingress_turn(
         platform="telegram",
         platform_user_id=f"insp_{uuid.uuid4().hex[:12]}",
         role="user",
@@ -41,7 +41,7 @@ def open_founder(text: str = "record this") -> Turn:
 
 
 def write_add(turn: Turn, **payload) -> str:
-    with db_session() as db:
+    with open_db_session() as db:
         item_id, _ = run_add_item(
             db, AddItemArgs.model_validate(payload), user_id=turn.user_id, message_id=turn.message_id
         )
@@ -49,7 +49,7 @@ def write_add(turn: Turn, **payload) -> str:
 
 
 def write_update(turn: Turn, payload: dict) -> None:
-    with db_session() as db:
+    with open_db_session() as db:
         run_update_item(
             db, UpdateItemArgs.model_validate(payload), user_id=turn.user_id, message_id=turn.message_id
         )
@@ -61,8 +61,8 @@ def show(heading: str, *lines: str) -> None:
         print(f"  {line}")
 
 
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+@pytest.fixture(name="client")
+def make_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("INSPECTOR_TOKEN", TOKEN)
     app = FastAPI()
     app.include_router(router)
@@ -74,6 +74,7 @@ def test_page_is_served(client: TestClient) -> None:
     show("page", f"status {response.status_code}", response.headers["content-type"])
     assert response.status_code == 200
     assert "My Company" in response.text
+    assert "Inspector token" in response.text  # the page asks for the token itself
 
 
 def test_items_need_the_token(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,6 +92,32 @@ def test_items_need_the_token(client: TestClient, monkeypatch: pytest.MonkeyPatc
     assert missing.status_code == 401
     assert wrong.status_code == 401
     assert unset.status_code == 503
+
+
+@needs_db
+def test_token_alone_opens_the_earliest_founders_items(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from memory.repository.items import count_recorded_items
+    from memory.repository.users import find_first_founder_id
+
+    monkeypatch.delenv("INSPECTOR_TELEGRAM_ID", raising=False)
+    with open_db_session() as db:
+        first = find_first_founder_id(db)
+        expected = count_recorded_items(db, first) if first else 0
+    response = client.get("/inspector/api/items", headers={"X-Inspector-Token": TOKEN})
+    show("token only", f"first founder {first}", f"total {response.json().get('total')}")
+    assert response.status_code == 200
+    assert response.json()["total"] == expected
+
+
+@needs_db
+def test_a_set_telegram_id_still_picks_the_user(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    founder = open_founder()
+    write_add(founder, type="task", title="Chosen by id")
+    monkeypatch.setenv("INSPECTOR_TELEGRAM_ID", founder.platform_user_id)
+    response = client.get("/inspector/api/items", headers={"X-Inspector-Token": TOKEN})
+    assert [row["title"] for row in response.json()["items"]] == ["Chosen by id"]
 
 
 @needs_db
@@ -158,7 +185,7 @@ def test_details_show_fields_history_and_source_messages(
 ) -> None:
     founder = open_founder("move the Acme chase to tomorrow")
     item_id = write_add(founder, title="Chase Acme", type="task")
-    later = ingress_turn(
+    later = run_ingress_turn(
         platform="telegram",
         platform_user_id=founder.platform_user_id,
         role="user",

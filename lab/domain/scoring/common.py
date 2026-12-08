@@ -27,19 +27,19 @@ PASS, FAIL, VARIANT, AMBER = "pass", "fail", "variant", "amber"
 CLOSE_OVERALL_MIN = 90.0
 
 
-def words(text: Any) -> str:
+def split_words(text: Any) -> str:
     return " ".join(_WORD_RE.findall(str(text or "").lower()))
 
 
 def has_needles(text: Any, needles: Sequence[str]) -> bool:
-    blob = words(text)
+    blob = split_words(text)
     return all(n in blob for n in needles)
 
 
-def text_lists_records(text: Any, needles: Sequence[str]) -> List[str]:
+def check_text_lists_records(text: Any, needles: Sequence[str]) -> List[str]:
     """Titles or item IDs that belong in say.testimony, not in the header."""
     blob = str(text or "")
-    hits = [n for n in needles if n.lower() in words(blob)]
+    hits = [n for n in needles if n.lower() in split_words(blob)]
     hits.extend(_ITEM_ID_IN_TEXT.findall(blob))
     return hits
 
@@ -62,23 +62,23 @@ def check(
     }
 
 
-def pct(passed: int, total: int) -> float:
+def calculate_percent(passed: int, total: int) -> float:
     if total <= 0:
         return 0.0
     return round(100.0 * passed / total, 2)
 
 
-def mean(values: Sequence[float]) -> Optional[float]:
+def calculate_mean(values: Sequence[float]) -> Optional[float]:
     return round(statistics.mean(values), 3) if values else None
 
 
-def stdev(values: Sequence[float]) -> Optional[float]:
+def calculate_stdev(values: Sequence[float]) -> Optional[float]:
     if len(values) < 2:
         return 0.0 if len(values) == 1 else None
     return round(statistics.stdev(values), 3)
 
 
-def percentile(values: Sequence[float], p: float) -> Optional[float]:
+def calculate_percentile(values: Sequence[float], p: float) -> Optional[float]:
     if not values:
         return None
     ordered = sorted(values)
@@ -144,7 +144,7 @@ def fail_kind(
     return "scoring"
 
 
-def cost_usd(
+def calculate_cost_usd(
     input_tokens: Optional[int],
     output_tokens: Optional[int],
     input_rate: float,
@@ -157,19 +157,19 @@ def cost_usd(
     return round(inp + out, 8)
 
 
-def findings(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+def collect_findings(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     evid = (data.get("judge") or {}).get("evidence") or {}
     rows = evid.get("record_findings") or []
     return rows if isinstance(rows, list) else []
 
 
-def actions(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+def build_actions(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     dec = (data.get("judge") or {}).get("decision") or {}
     rows = dec.get("required_actions") or []
     return rows if isinstance(rows, list) else []
 
 
-def calls(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+def collect_calls(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     plan = data.get("plan") if isinstance(data.get("plan"), dict) else {}
     rows = plan.get("tool_calls") or data.get("tool_calls") or []
     return rows if isinstance(rows, list) else []
@@ -180,7 +180,7 @@ def say(data: Dict[str, Any]) -> Dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def finding_for(needles: Sequence[str], rows: Iterable[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def find_finding_for(needles: Sequence[str], rows: Iterable[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     for row in rows:
         blob = f"{row.get('piece_of_work', '')} {row.get('finding', '')}"
         if has_needles(blob, needles):
@@ -188,10 +188,10 @@ def finding_for(needles: Sequence[str], rows: Iterable[Dict[str, Any]]) -> Optio
     return None
 
 
-def eval_plan_empty(
+def evaluate_plan_empty(
     data: Dict[str, Any], *, why: str
 ) -> Tuple[List[Dict[str, Any]], float, float, float, List[str]]:
-    tool_calls = [c for c in calls(data) if isinstance(c, dict)]
+    tool_calls = [c for c in collect_calls(data) if isinstance(c, dict)]
     extras = tool_calls
     checks = [
         check(
@@ -235,13 +235,13 @@ def normalize_plan(tool_calls: List[Dict[str, Any]]) -> List[str]:
         if name == "update_item":
             keys.append(f"update:{args.get('id')}:due={args.get('due_at')}")
         elif name == "add_item":
-            keys.append(f"add:{words(args.get('title'))}:type={args.get('type')}")
+            keys.append(f"add:{split_words(args.get('title'))}:type={args.get('type')}")
         else:
             keys.append(f"{name}:{sorted(args.items())}")
     return sorted(keys)
 
 
-def eval_say_hygiene(
+def evaluate_say_hygiene(
     text: str,
     testimony: Any,
     *,
@@ -270,7 +270,7 @@ def eval_say_hygiene(
     fabricated = []
     if not allow_testimony and testimony not in (None, {}):
         fabricated.append("testimony payload on a witnessing turn")
-    if has_needles(text, ("priority",)) or "high priority" in words(text):
+    if has_needles(text, ("priority",)) or "high priority" in split_words(text):
         fabricated.append("unsupported priority")
     return [
         check(

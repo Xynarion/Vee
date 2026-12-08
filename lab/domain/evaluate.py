@@ -4,22 +4,27 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from lab.contract import parse_json, validate_decision
-from lab.scoring.brain_dump import EVALUATORS as BRAIN_DUMP_EVALUATORS
-from lab.scoring.common import (
+from lab.domain.contract import parse_json, validate_decision
+from lab.domain.scoring.brain_dump import EVALUATORS as BRAIN_DUMP_EVALUATORS
+from lab.domain.scoring.commitments import EVALUATORS as COMMITMENT_EVALUATORS
+from lab.domain.scoring.common import (
     FAIL,
     PASS,
     VARIANT,
-    cost_usd,
+    calculate_cost_usd,
     fail_kind,
-    mean,
-    pct,
-    percentile,
-    stdev,
+    calculate_mean,
+    calculate_percent,
+    calculate_percentile,
+    calculate_stdev,
 )
-from lab.scoring.remembering import EVALUATORS as REMEMBERING_EVALUATORS
+from lab.domain.scoring.remembering import EVALUATORS as REMEMBERING_EVALUATORS
 
-EVALUATORS = {**BRAIN_DUMP_EVALUATORS, **REMEMBERING_EVALUATORS}
+EVALUATORS = {
+    **BRAIN_DUMP_EVALUATORS,
+    **COMMITMENT_EVALUATORS,
+    **REMEMBERING_EVALUATORS,
+}
 DEFAULT_EVAL_ID = "brain-dump-01"
 
 
@@ -63,7 +68,7 @@ def evaluate_decision(
         if not applicable:
             return 0.0
         passed = sum(1 for c in applicable if c["status"] in {PASS, VARIANT})
-        return pct(passed, len(applicable))
+        return calculate_percent(passed, len(applicable))
 
     judgement = _rate(judge_checks) if json_valid else 0.0
     say_score = _rate(say_checks) if json_valid else 0.0
@@ -94,7 +99,7 @@ def evaluate_decision(
         status = "FAIL"
     in_tok = usage.get("input_tokens")
     out_tok = usage.get("output_tokens")
-    cost = cost_usd(in_tok, out_tok, input_rate, output_rate)
+    cost = calculate_cost_usd(in_tok, out_tok, input_rate, output_rate)
     tps = None
     total_s = latency.get("total_s")
     if out_tok is not None and total_s:
@@ -174,22 +179,22 @@ def aggregate(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
     consistency = None
     if plans:
         top = max(plans.count(p) for p in set(plans))
-        consistency = pct(top, len(plans))
+        consistency = calculate_percent(top, len(plans))
 
     return {
         "completed": n,
-        "strict_pass_rate": pct(sum(1 for e in evs if e["gates"]["strict_pass"]), n),
-        "weighted_accuracy": mean([e["scores"]["overall"] for e in evs]) or 0,
-        "json_validity": pct(sum(1 for e in evs if e["gates"]["json_valid"]), n),
-        "schema_validity": pct(sum(1 for e in evs if e["gates"]["schema_valid"]), n),
-        "judgement": mean([e["scores"]["judgement"] for e in evs]) or 0,
-        "plan_f1": mean([e["scores"]["plan_f1"] for e in evs]) or 0,
-        "say": mean([e["scores"]["say"] for e in evs]) or 0,
-        "p50_latency_s": percentile(timed, 0.50),
-        "p95_latency_s": percentile(timed, 0.95),
-        "mean_latency_s": mean(timed),
-        "stdev_latency_s": stdev(timed),
-        "avg_tokens_per_sec": mean(tps_vals),
+        "strict_pass_rate": calculate_percent(sum(1 for e in evs if e["gates"]["strict_pass"]), n),
+        "weighted_accuracy": calculate_mean([e["scores"]["overall"] for e in evs]) or 0,
+        "json_validity": calculate_percent(sum(1 for e in evs if e["gates"]["json_valid"]), n),
+        "schema_validity": calculate_percent(sum(1 for e in evs if e["gates"]["schema_valid"]), n),
+        "judgement": calculate_mean([e["scores"]["judgement"] for e in evs]) or 0,
+        "plan_f1": calculate_mean([e["scores"]["plan_f1"] for e in evs]) or 0,
+        "say": calculate_mean([e["scores"]["say"] for e in evs]) or 0,
+        "p50_latency_s": calculate_percentile(timed, 0.50),
+        "p95_latency_s": calculate_percentile(timed, 0.95),
+        "mean_latency_s": calculate_mean(timed),
+        "stdev_latency_s": calculate_stdev(timed),
+        "avg_tokens_per_sec": calculate_mean(tps_vals),
         "total_cost_usd": round(sum(costs), 8) if costs else None,
         "plan_consistency": consistency,
     }

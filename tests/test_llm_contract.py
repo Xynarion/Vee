@@ -6,21 +6,21 @@ import json
 
 import pytest
 
-from lab.scenario import (
+from lab.domain.scenario import (
     ACME_ID,
-    golden_decision,
-    golden_decision_07,
+    build_golden_decision,
+    build_golden_decision_07,
     golden_remembering_01,
     golden_remembering_02,
 )
-from llm import accept_model_output, parse_and_validate, safe_fallback
+from llm import accept_model_output, parse_and_validate, build_safe_fallback
 from llm.fallback import FALLBACK_RESPONSE_TEXT
 from llm.validate import DecisionValidationError
 
 ITEM_ID = "itm_a1b2c3d4e5f67890"
 
 
-def _valid_payload() -> dict:
+def _build_valid_payload() -> dict:
     return {
         "judge": {
             "understanding": {
@@ -72,8 +72,8 @@ def _valid_payload() -> dict:
     }
 
 
-def _clarify_payload() -> dict:
-    payload = _valid_payload()
+def _build_clarify_payload() -> dict:
+    payload = _build_valid_payload()
     payload["judge"]["understanding"]["message_meaning_summary"] = (
         "Founder wants a family meeting added today; no start time was given."
     )
@@ -173,7 +173,7 @@ def _remember_payload() -> dict:
 
 
 def test_f1_valid_json_accepted() -> None:
-    decision = parse_and_validate(json.dumps(_valid_payload()))
+    decision = parse_and_validate(json.dumps(_build_valid_payload()))
     assert decision.judge.understanding.responsibilities == ["witness"]
     assert decision.say.types == ["confirmation"]
     assert len(decision.plan.tool_calls) == 1
@@ -181,7 +181,7 @@ def test_f1_valid_json_accepted() -> None:
 
 
 def test_f2_fenced_json_accepted() -> None:
-    body = json.dumps(_valid_payload())
+    body = json.dumps(_build_valid_payload())
     fenced = f"```json\n{body}\n```"
     decision = accept_model_output(fenced)
     assert decision.say.types == ["confirmation"]
@@ -189,7 +189,7 @@ def test_f2_fenced_json_accepted() -> None:
 
 
 def test_surrounding_text_json_extracted() -> None:
-    body = "Here you go:\n" + json.dumps(_valid_payload()) + "\nThanks."
+    body = "Here you go:\n" + json.dumps(_build_valid_payload()) + "\nThanks."
     decision = parse_and_validate(body)
     assert decision.say.types == ["confirmation"]
 
@@ -203,7 +203,7 @@ def test_f3_invalid_json_fallback() -> None:
 
 
 def test_f4_unknown_tool_fallback() -> None:
-    payload = _valid_payload()
+    payload = _build_valid_payload()
     payload["plan"]["tool_calls"] = [{"name": "delete_item", "args": {"id": "itm_1"}}]
     decision = accept_model_output(json.dumps(payload))
     assert decision.say.types == ["clarification"]
@@ -211,14 +211,14 @@ def test_f4_unknown_tool_fallback() -> None:
 
 
 def test_f5_clarify_empty_tools_accepted() -> None:
-    decision = parse_and_validate(json.dumps(_clarify_payload()))
+    decision = parse_and_validate(json.dumps(_build_clarify_payload()))
     assert decision.plan.tool_calls == []
     assert decision.say.types == ["clarification"]
     assert decision.judge.evidence.uncertainties[0].type == "missing_information"
 
 
 def test_unknown_field_rejected() -> None:
-    payload = _valid_payload()
+    payload = _build_valid_payload()
     payload["intent"] = {"kind": "brain_dump", "summary": "x"}
     decision = accept_model_output(json.dumps(payload))
     assert decision.say.types == ["clarification"]
@@ -238,7 +238,7 @@ def test_obsolete_intent_schema_rejected() -> None:
 
 
 def test_invalid_item_id_shape_fallback() -> None:
-    payload = _valid_payload()
+    payload = _build_valid_payload()
     payload["judge"]["evidence"]["record_findings"][0]["match_status"] = "existing"
     payload["judge"]["evidence"]["record_findings"][0]["item_id"] = "item_001"
     decision = accept_model_output(json.dumps(payload))
@@ -246,7 +246,7 @@ def test_invalid_item_id_shape_fallback() -> None:
 
 
 def test_valid_target_and_show_ids_accepted() -> None:
-    payload = _valid_payload()
+    payload = _build_valid_payload()
     payload["judge"]["evidence"]["record_findings"][0] = {
         "piece_of_work": "Chase Acme",
         "match_status": "existing",
@@ -270,14 +270,14 @@ def test_valid_target_and_show_ids_accepted() -> None:
 
 
 def test_acknowledgement_say_type_rejected() -> None:
-    payload = _valid_payload()
+    payload = _build_valid_payload()
     payload["say"]["types"] = ["acknowledgement"]
     decision = accept_model_output(json.dumps(payload))
     assert decision.say.types == ["clarification"]
 
 
 def test_duplicate_responsibilities_rejected() -> None:
-    payload = _valid_payload()
+    payload = _build_valid_payload()
     payload["judge"]["understanding"]["responsibilities"] = ["witness", "witness"]
     decision = accept_model_output(json.dumps(payload))
     assert decision.say.types == ["clarification"]
@@ -311,7 +311,7 @@ def test_parse_and_validate_raises() -> None:
 
 
 def test_safe_fallback_stable() -> None:
-    decision = safe_fallback("unit-test")
+    decision = build_safe_fallback("unit-test")
     assert decision.judge.understanding.responsibilities == []
     assert decision.say.types == ["clarification"]
     assert decision.say.text == FALLBACK_RESPONSE_TEXT
@@ -329,7 +329,7 @@ def test_search_items_accepted_when_remembering() -> None:
 
 
 def test_search_items_accepted_when_witnessing() -> None:
-    payload = _valid_payload()
+    payload = _build_valid_payload()
     payload["plan"]["tool_calls"].insert(0, {"name": "search_items", "args": {"query": "doctor"}})
     decision = parse_and_validate(json.dumps(payload))
     assert [c.name for c in decision.plan.tool_calls] == ["search_items", "add_item"]
@@ -337,8 +337,8 @@ def test_search_items_accepted_when_witnessing() -> None:
 
 def test_lab_goldens_are_valid_decisions() -> None:
     for payload in (
-        golden_decision(),
-        golden_decision_07(),
+        build_golden_decision(),
+        build_golden_decision_07(),
         golden_remembering_01(),
         golden_remembering_02(),
     ):
@@ -348,6 +348,6 @@ def test_lab_goldens_are_valid_decisions() -> None:
 
 
 def test_acme_update_item_id_accepted() -> None:
-    payload = golden_decision()
+    payload = build_golden_decision()
     decision = parse_and_validate(json.dumps(payload))
     assert decision.plan.tool_calls[0].args.id == ACME_ID

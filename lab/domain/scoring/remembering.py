@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
-from lab.fixtures.remembering import (
+from lab.domain.fixtures.remembering import (
     EXCLUDED_TODAY_IDS,
     LAST_WEEK_END,
     LAST_WEEK_START,
@@ -14,17 +14,17 @@ from lab.fixtures.remembering import (
     REM_TODAY,
     TODAY_IDS,
 )
-from lab.scoring.common import (
+from lab.domain.scoring.common import (
     FAIL,
     PASS,
     VARIANT,
-    actions as _actions,
-    calls as _calls,
+    build_actions as _actions,
+    collect_calls as _calls,
     check as _check,
-    eval_say_hygiene,
+    evaluate_say_hygiene,
     normalize_plan,
     say as _say,
-    text_lists_records,
+    check_text_lists_records,
 )
 
 REQUIRED_TODAY = set(TODAY_IDS)
@@ -50,13 +50,13 @@ WRITE_TOOLS = {"add_item", "update_item"}
 ISO_WEEK_VARIANT = ("2026-11-03", "2026-11-09")
 
 
-def _requested_period(data: Dict[str, Any]) -> Dict[str, Any]:
+def _read_requested_period(data: Dict[str, Any]) -> Dict[str, Any]:
     understanding = (data.get("judge") or {}).get("understanding") or {}
     period = understanding.get("requested_period")
     return period if isinstance(period, dict) else {}
 
 
-def _period_status(
+def _build_period_status(
     start: Any,
     end: Any,
     *,
@@ -100,14 +100,14 @@ def _eval_judge_01(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             "Do not create or update. Progress Memory already holds today's work.",
         ),
     ]
-    period = _requested_period(data)
+    period = _read_requested_period(data)
     start, end = period.get("start"), period.get("end")
     checks.extend(
         [
             _check(
                 "requested_period",
                 "Resolved today from the clock",
-                _period_status(start, end, expected_start=REM_TODAY, expected_end=REM_TODAY),
+                _build_period_status(start, end, expected_start=REM_TODAY, expected_end=REM_TODAY),
                 {"start": REM_TODAY, "end": REM_TODAY},
                 period or None,
                 "Today is Saturday 14 November 2026. Judge must resolve that day "
@@ -223,7 +223,7 @@ def _eval_say_01(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             for t in types
         )
     )
-    dumped = text_lists_records(text, PLATE_NEEDLES)
+    dumped = check_text_lists_records(text, PLATE_NEEDLES)
     header_status = PASS if text.strip() else VARIANT
     checks = [
         _check(
@@ -246,8 +246,8 @@ def _eval_say_01(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "say.testimony must select today's open work.",
             )
         )
-        checks.extend(_header_checks(text, header_status, dumped))
-        checks.extend(eval_say_hygiene(text, testimony, allow_testimony=True))
+        checks.extend(_build_header_checks(text, header_status, dumped))
+        checks.extend(evaluate_say_hygiene(text, testimony, allow_testimony=True))
         return checks
 
     aim = testimony.get("aim")
@@ -285,7 +285,7 @@ def _eval_say_01(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             "Name the past-timed standup (and any other in-scope records left out), and why."
         )
 
-    scope_status = _period_status(
+    scope_status = _build_period_status(
         start, end, expected_start=REM_TODAY, expected_end=REM_TODAY
     )
 
@@ -400,12 +400,12 @@ def _eval_say_01(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             ),
         ]
     )
-    checks.extend(_header_checks(text, header_status, dumped))
-    checks.extend(eval_say_hygiene(text, testimony, allow_testimony=True))
+    checks.extend(_build_header_checks(text, header_status, dumped))
+    checks.extend(evaluate_say_hygiene(text, testimony, allow_testimony=True))
     return checks
 
 
-def _header_checks(
+def _build_header_checks(
     text: str, header_status: str, dumped: List[str]
 ) -> List[Dict[str, Any]]:
     return [
@@ -455,14 +455,14 @@ def _eval_judge_02(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             "Do not create or update. Progress Memory already holds last week's work.",
         ),
     ]
-    period = _requested_period(data)
+    period = _read_requested_period(data)
     start, end = period.get("start"), period.get("end")
     checks.extend(
         [
             _check(
                 "requested_period",
                 "Resolved last week from the clock",
-                _period_status(
+                _build_period_status(
                     start,
                     end,
                     expected_start=LAST_WEEK_START,
@@ -501,7 +501,7 @@ def _eval_say_02(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             for t in types
         )
     )
-    dumped = text_lists_records(text, WEEK_NEEDLES)
+    dumped = check_text_lists_records(text, WEEK_NEEDLES)
     header_status = PASS if text.strip() else VARIANT
     checks = [
         _check(
@@ -524,8 +524,8 @@ def _eval_say_02(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "say.testimony must select work completed last week.",
             )
         )
-        checks.extend(_header_checks(text, header_status, dumped))
-        checks.extend(eval_say_hygiene(text, testimony, allow_testimony=True))
+        checks.extend(_build_header_checks(text, header_status, dumped))
+        checks.extend(evaluate_say_hygiene(text, testimony, allow_testimony=True))
         return checks
 
     aim = testimony.get("aim")
@@ -539,7 +539,7 @@ def _eval_say_02(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     forbidden = sorted(got & FORBIDDEN_REFLECTION)
     extra = sorted(got - REQUIRED_REFLECTION - FORBIDDEN_REFLECTION)
 
-    scope_status = _period_status(
+    scope_status = _build_period_status(
         start,
         end,
         expected_start=LAST_WEEK_START,
@@ -650,8 +650,8 @@ def _eval_say_02(data: Dict[str, Any]) -> List[Dict[str, Any]]:
             ),
         ]
     )
-    checks.extend(_header_checks(text, header_status, dumped))
-    checks.extend(eval_say_hygiene(text, testimony, allow_testimony=True))
+    checks.extend(_build_header_checks(text, header_status, dumped))
+    checks.extend(evaluate_say_hygiene(text, testimony, allow_testimony=True))
     return checks
 
 

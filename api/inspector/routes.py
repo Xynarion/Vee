@@ -1,4 +1,6 @@
-"""GET /inspector — one founder's recorded items, their history, and source messages."""
+"""GET /inspector — one founder's recorded items, their history, and source messages.
+
+Login is the INSPECTOR_TOKEN alone. INSPECTOR_TELEGRAM_ID is optional and, when set, picks the user."""
 
 from __future__ import annotations
 
@@ -10,17 +12,20 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import FileResponse
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
-from memory.db import db_session
-from memory.models import Item, ItemHistory, Message
-from memory.operations.items import (
+from api.telegram.profile import fetch_display_name
+from memory.db import open_db_session
+from memory.models import Item, ItemHistory, Message, UserChannel
+from memory.repository.items import (
     count_recorded_items,
     find_owned_item,
     list_item_history,
     list_recorded_items,
 )
-from memory.operations.messages import load_messages
-from memory.operations.users import find_user_id
+from memory.repository.messages import load_messages
+from memory.repository.users import find_first_founder_id, find_user_id
 
 PAGE = Path(__file__).parent / "index.html"
 PAGE_SIZE = 50
@@ -39,6 +44,17 @@ def check_token(token: Optional[str]) -> None:
     expected = read_setting("INSPECTOR_TOKEN")
     if not token or not secrets.compare_digest(token, expected):
         raise HTTPException(status_code=401, detail="invalid inspector token")
+
+
+def find_inspected_user_id(db) -> Optional[str]:
+    """Whose items the Inspector shows. The token is the only login.
+
+    If INSPECTOR_TELEGRAM_ID is set, that Telegram user. Otherwise the earliest founder.
+    """
+    founder = (os.getenv("INSPECTOR_TELEGRAM_ID") or "").strip()
+    if founder:
+        return find_user_id(db, platform="telegram", platform_user_id=founder)
+    return find_first_founder_id(db)
 
 
 def format_time(value: Optional[Any]) -> Optional[str]:
@@ -119,10 +135,9 @@ def list_items(
 ) -> dict:
     """One page of recorded items. `next_cursor` is null on the last page."""
     check_token(x_inspector_token)
-    founder = read_setting("INSPECTOR_TELEGRAM_ID")
     before = decode_cursor(cursor)
-    with db_session() as db:
-        user_id = find_user_id(db, platform="telegram", platform_user_id=founder)
+    with open_db_session() as db:
+        user_id = find_inspected_user_id(db)
         if user_id is None:
             return {"items": [], "next_cursor": None, "total": 0}
         rows = list_recorded_items(db, user_id, limit=limit + 1, before=before)
@@ -134,12 +149,35 @@ def list_items(
         }
 
 
+def find_owner_chat_id() -> Optional[str]:
+    """The Telegram chat id of whoever the Inspector shows, or None."""
+    with open_db_session() as db:
+        user_id = find_inspected_user_id(db)
+        if user_id is None:
+            return None
+        return db.scalar(
+            select(UserChannel.platform_user_id)
+            .where(UserChannel.user_id == user_id, UserChannel.platform == "telegram")
+            .order_by(UserChannel.created_at)
+            .limit(1)
+        )
+
+
+@router.get("/inspector/api/owner")
+async def read_owner(x_inspector_token: Optional[str] = Header(default=None)) -> dict:
+    """The owner's name, read live from Telegram. Shown in the heading, never saved."""
+    check_token(x_inspector_token)
+    chat_id = await run_in_threadpool(find_owner_chat_id)
+    if chat_id is None:
+        return {"display_name": None}
+    return {"display_name": await fetch_display_name(chat_id)}
+
+
 @router.get("/inspector/api/items/{item_id}")
 def read_item(item_id: str, x_inspector_token: Optional[str] = Header(default=None)) -> dict:
     check_token(x_inspector_token)
-    founder = read_setting("INSPECTOR_TELEGRAM_ID")
-    with db_session() as db:
-        user_id = find_user_id(db, platform="telegram", platform_user_id=founder)
+    with open_db_session() as db:
+        user_id = find_inspected_user_id(db)
         item = find_owned_item(db, user_id, item_id) if user_id else None
         if item is None:
             raise HTTPException(status_code=404, detail="item not found")

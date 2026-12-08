@@ -10,6 +10,7 @@ from llm.infer import (
     DEFAULT_MODEL,
     DEFAULT_TEMPERATURE,
     InferenceError,
+    build_messages,
     infer_decision,
 )
 from llm.prompt import SYSTEM_PROMPT
@@ -28,7 +29,7 @@ class _FakeCompletions:
         return self.response
 
 
-def _client(monkeypatch: pytest.MonkeyPatch, completions: _FakeCompletions, key: str = "secret-key"):
+def _make_client(monkeypatch: pytest.MonkeyPatch, completions: _FakeCompletions, key: str = "secret-key"):
     monkeypatch.setenv("TOGETHER_API_KEY", key)
     monkeypatch.delenv("TOGETHER_MODEL", raising=False)
 
@@ -41,7 +42,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, completions: _FakeCompletions, key:
     return FakeTogether
 
 
-def _response(text: str = '{"judge":{},"plan":{},"say":{}}') -> SimpleNamespace:
+def _build_response(text: str = '{"judge":{},"plan":{},"say":{}}') -> SimpleNamespace:
     return SimpleNamespace(
         choices=[
             SimpleNamespace(
@@ -54,8 +55,8 @@ def _response(text: str = '{"judge":{},"plan":{},"say":{}}') -> SimpleNamespace:
 
 
 def test_infer_decision_one_json_object_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    completions = _FakeCompletions(response=_response('{"ok":true}'))
-    _client(monkeypatch, completions)
+    completions = _FakeCompletions(response=_build_response('{"ok":true}'))
+    _make_client(monkeypatch, completions)
 
     result = infer_decision("THE INTERACTION STATE")
 
@@ -80,6 +81,20 @@ def test_infer_decision_one_json_object_call(monkeypatch: pytest.MonkeyPatch) ->
     assert "secret-key" not in repr(result)
 
 
+def test_build_messages_is_the_system_prompt_then_the_state() -> None:
+    assert build_messages("  THE STATE\n") == [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": "THE STATE"},
+    ]
+
+
+def test_build_messages_is_exactly_what_the_model_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    completions = _FakeCompletions(response=_build_response())
+    _make_client(monkeypatch, completions)
+    infer_decision("  THE STATE\n")
+    assert completions.calls[0]["messages"] == build_messages("  THE STATE\n")
+
+
 def test_infer_decision_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TOGETHER_API_KEY", raising=False)
 
@@ -89,7 +104,7 @@ def test_infer_decision_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_infer_decision_does_not_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     completions = _FakeCompletions(error=RuntimeError("together down"))
-    _client(monkeypatch, completions)
+    _make_client(monkeypatch, completions)
 
     with pytest.raises(InferenceError, match="together down"):
         infer_decision("THE INTERACTION STATE")
@@ -97,16 +112,16 @@ def test_infer_decision_does_not_retry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_infer_decision_empty_content_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    completions = _FakeCompletions(response=_response("  "))
-    _client(monkeypatch, completions)
+    completions = _FakeCompletions(response=_build_response("  "))
+    _make_client(monkeypatch, completions)
 
     with pytest.raises(InferenceError, match="empty content"):
         infer_decision("THE INTERACTION STATE")
 
 
 def test_infer_decision_empty_state_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    completions = _FakeCompletions(response=_response())
-    _client(monkeypatch, completions)
+    completions = _FakeCompletions(response=_build_response())
+    _make_client(monkeypatch, completions)
 
     with pytest.raises(InferenceError, match="empty"):
         infer_decision("   ")
@@ -114,8 +129,8 @@ def test_infer_decision_empty_state_fails(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_infer_decision_uses_together_model_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    completions = _FakeCompletions(response=_response('{"a":1}'))
-    _client(monkeypatch, completions)
+    completions = _FakeCompletions(response=_build_response('{"a":1}'))
+    _make_client(monkeypatch, completions)
     monkeypatch.setenv("TOGETHER_MODEL", "Qwen/Qwen3.5-9B")
 
     result = infer_decision("plate")

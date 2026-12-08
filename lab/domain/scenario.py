@@ -1,11 +1,11 @@
-"""Scenario registry. Pack fixtures live in lab.fixtures; this module re-exports them."""
+"""Scenario registry. Pack fixtures live in lab.domain.fixtures; this module re-exports them."""
 
 from __future__ import annotations
 
 import hashlib
 from typing import Dict, List
 
-from lab.fixtures.brain_dump import (
+from lab.domain.fixtures.brain_dump import (
     ACME_ID,
     ANGEL_ID,
     ANGEL_START,
@@ -38,17 +38,18 @@ from lab.fixtures.brain_dump import (
     VEE_S05_REPLY,
     VEE_S06_HELD_REPLY,
     VEE_S06_REPLY,
-    golden_decision,
-    golden_decision_02,
-    golden_decision_03,
-    golden_decision_04,
-    golden_decision_05,
-    golden_decision_06,
-    golden_decision_07,
+    build_golden_decision,
+    build_golden_decision_02,
+    build_golden_decision_03,
+    build_golden_decision_04,
+    build_golden_decision_05,
+    build_golden_decision_06,
+    build_golden_decision_07,
 )
-from lab.fixtures.brain_dump import SCENARIOS as BRAIN_DUMP_SCENARIOS
-from lab.fixtures.common import Scenario, with_current_message
-from lab.fixtures.remembering import (
+from lab.domain.fixtures.brain_dump import SCENARIOS as BRAIN_DUMP_SCENARIOS
+from lab.domain.fixtures.commitments import SCENARIOS as COMMITMENT_SCENARIOS
+from lab.domain.fixtures.common import Scenario, build_with_current_message
+from lab.domain.fixtures.remembering import (
     EXCLUDED_TODAY_IDS,
     MSG_01 as REM_MSG_01,
     MSG_02 as REM_MSG_02,
@@ -79,12 +80,16 @@ from lab.fixtures.remembering import (
     REM_STANDUP_ID,
     REM_TODAY,
     TODAY_IDS,
-    golden_decision_01 as golden_remembering_01,
-    golden_decision_02 as golden_remembering_02,
+    build_golden_decision_01 as golden_remembering_01,
+    build_golden_decision_02 as golden_remembering_02,
 )
-from lab.fixtures.remembering import SCENARIOS as REMEMBERING_SCENARIOS
+from lab.domain.fixtures.remembering import SCENARIOS as REMEMBERING_SCENARIOS
 
-SCENARIOS: Dict[str, Scenario] = {**BRAIN_DUMP_SCENARIOS, **REMEMBERING_SCENARIOS}
+SCENARIOS: Dict[str, Scenario] = {
+    **BRAIN_DUMP_SCENARIOS,
+    **COMMITMENT_SCENARIOS,
+    **REMEMBERING_SCENARIOS,
+}
 DEFAULT_SCENARIO_ID = "remembering-02"
 SCENARIO_ID = SCENARIO_01.id
 SCENARIO_TITLE = SCENARIO_01.title
@@ -159,21 +164,21 @@ __all__ = [
     "VEE_S06_HELD_REPLY",
     "VEE_S06_REPLY",
     "Scenario",
-    "fixture_hash",
+    "compute_fixture_hash",
     "get_scenario",
     "resolve_interaction_state",
-    "with_current_message",
-    "golden_decision",
-    "golden_decision_02",
-    "golden_decision_03",
-    "golden_decision_04",
-    "golden_decision_05",
-    "golden_decision_06",
-    "golden_decision_07",
+    "build_with_current_message",
+    "build_golden_decision",
+    "build_golden_decision_02",
+    "build_golden_decision_03",
+    "build_golden_decision_04",
+    "build_golden_decision_05",
+    "build_golden_decision_06",
+    "build_golden_decision_07",
     "golden_remembering_01",
     "golden_remembering_02",
     "list_scenarios",
-    "prompt_hash",
+    "compute_prompt_hash",
 ]
 
 
@@ -187,7 +192,7 @@ def resolve_interaction_state(
     scenario_id: str | None, message: str | None = None
 ) -> str:
     scenario = get_scenario(scenario_id)
-    return with_current_message(scenario.interaction_state, message)
+    return build_with_current_message(scenario.interaction_state, message)
 
 
 def list_scenarios() -> List[Dict[str, str]]:
@@ -202,10 +207,10 @@ def list_scenarios() -> List[Dict[str, str]]:
     ]
 
 
-def fixture_hash(text: str | None = None) -> str:
+def compute_fixture_hash(text: str | None = None) -> str:
     blob = text if text is not None else INTERACTION_STATE
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
-def prompt_hash(system_prompt: str) -> str:
+def compute_prompt_hash(system_prompt: str) -> str:
     return hashlib.sha256(system_prompt.encode()).hexdigest()[:16]
