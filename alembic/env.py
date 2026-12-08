@@ -7,8 +7,10 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from memory.db import database_url
+from memory.db import get_database_url
 from memory.models import Base  # noqa: F401 — register all models on metadata
+import lab.models.calibration  # noqa: F401 — Lab tables share the same database
+import lab.models.tracer  # noqa: F401
 
 config = context.config
 
@@ -19,7 +21,7 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    return database_url()
+    return get_database_url()
 
 
 def run_migrations_offline() -> None:
