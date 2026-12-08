@@ -43,21 +43,21 @@ def parse_clock_date(when: str) -> date:
     return date(year, _MONTHS[month], day)
 
 
-def calendar_week(day: date) -> Tuple[date, date]:
+def get_calendar_week(day: date) -> Tuple[date, date]:
     monday = day - timedelta(days=day.weekday())
     return monday, monday + timedelta(days=6)
 
 
-def previous_calendar_week(day: date) -> Tuple[date, date]:
-    this_monday, _ = calendar_week(day)
+def get_previous_calendar_week(day: date) -> Tuple[date, date]:
+    this_monday, _ = get_calendar_week(day)
     last_sunday = this_monday - timedelta(days=1)
     return last_sunday - timedelta(days=6), last_sunday
 
 
-def week_bounds_for_clock(when: str) -> Dict[str, Tuple[str, str]]:
+def get_week_bounds_for_clock(when: str) -> Dict[str, Tuple[str, str]]:
     today = parse_clock_date(when)
-    this_start, this_end = calendar_week(today)
-    last_start, last_end = previous_calendar_week(today)
+    this_start, this_end = get_calendar_week(today)
+    last_start, last_end = get_previous_calendar_week(today)
     return {
         "this_week": (this_start.isoformat(), this_end.isoformat()),
         "last_week": (last_start.isoformat(), last_end.isoformat()),
@@ -90,21 +90,21 @@ def format_recent_conversation(turns: Sequence[Any]) -> str:
     return "\n".join(lines)
 
 
-def _iso(moment: Optional[datetime]) -> Optional[str]:
+def _format_iso(moment: Optional[datetime]) -> Optional[str]:
     if moment is None:
         return None
     return moment.isoformat()
 
 
-def _history_stamp(moment: datetime, tz_name: str) -> str:
+def _format_history_stamp(moment: datetime, tz_name: str) -> str:
     return localize(moment, tz_name).strftime("%Y-%m-%d %H:%M")
 
 
-def _history_date(moment: datetime, tz_name: str) -> str:
+def _format_history_date(moment: datetime, tz_name: str) -> str:
     return localize(moment, tz_name).date().isoformat()
 
 
-def _changes_suffix(changes: Optional[Mapping[str, Any]]) -> str:
+def _build_changes_suffix(changes: Optional[Mapping[str, Any]]) -> str:
     if not changes:
         return ""
     parts = []
@@ -132,11 +132,11 @@ def format_item_history(events: Sequence[Any], tz_name: str = DEFAULT_TIMEZONE) 
         if at is None:
             continue
         if kind == "carried":
-            carried.append(_history_date(at, tz_name))
+            carried.append(_format_history_date(at, tz_name))
             continue
         flush_carried()
-        stamp = _history_stamp(at, tz_name)
-        detail = _changes_suffix(getattr(event, "changes", None))
+        stamp = _format_history_stamp(at, tz_name)
+        detail = _build_changes_suffix(getattr(event, "changes", None))
         if detail:
             clauses.append(f"{kind} {stamp} ({detail})")
         else:
@@ -147,15 +147,18 @@ def format_item_history(events: Sequence[Any], tz_name: str = DEFAULT_TIMEZONE) 
 
 def format_progress_item(item: Any, tz_name: str = DEFAULT_TIMEZONE) -> str:
     line = f"{item.id} | {item.type} | {item.status} | {item.title}"
-    due = _iso(getattr(item, "due_at", None))
-    start = _iso(getattr(item, "start_at", None))
-    end = _iso(getattr(item, "end_at", None))
+    due = _format_iso(getattr(item, "due_at", None))
+    start = _format_iso(getattr(item, "start_at", None))
+    end = _format_iso(getattr(item, "end_at", None))
     if due:
         line += f" | due {due}"
     if start:
         line += f" | start {start}"
     if end:
         line += f" | end {end}"
+    rule_id = getattr(item, "recurrence_rule_id", None)
+    if rule_id:
+        line += f" | from {rule_id}"
     history = getattr(item, "history", ()) or ()
     if history:
         rendered = format_item_history(history, tz_name)
@@ -170,10 +173,53 @@ def format_progress_memory(items: Sequence[Any], tz_name: str = DEFAULT_TIMEZONE
     return "\n".join(format_progress_item(item, tz_name) for item in items)
 
 
-def render_interaction_state(message: str, recent: str, progress: str, when: str) -> str:
-    weeks = week_bounds_for_clock(when)
+def format_commitment(rule: Any) -> str:
+    """One line per recurring commitment: id, type, status, title, pattern, time, dates."""
+    line = f"{rule.id} | {rule.item_type} | {rule.status} | {rule.title}"
+    pattern = getattr(rule, "pattern", "")
+    if pattern == "weekly_count":
+        line += f" | weekly_count {getattr(rule, 'times_per_week', None)} per week"
+    elif pattern == "weekly_days":
+        line += " | weekly_days " + ",".join(getattr(rule, "weekdays", ()) or ())
+    elif pattern == "monthly_day":
+        line += f" | monthly_day {getattr(rule, 'month_day', None)}"
+    else:
+        line += f" | {pattern or 'daily'}"
+    at = getattr(rule, "start_time", None)
+    if at is not None:
+        line += f" | at {at.strftime('%H:%M')}"
+    duration = getattr(rule, "duration_minutes", None)
+    if duration:
+        line += f" | {duration} min"
+    start = getattr(rule, "start_date", None)
+    if start is not None:
+        line += f" | from {start.isoformat()}"
+    end = getattr(rule, "end_date", None)
+    if end is not None:
+        line += f" | until {end.isoformat()}"
+    return line
+
+
+def format_commitments(rules: Sequence[Any]) -> str:
+    if not rules:
+        return "(none)"
+    return "\n".join(format_commitment(rule) for rule in rules)
+
+
+def render_interaction_state(
+    message: str,
+    recent: str,
+    progress: str,
+    when: str,
+    commitments: Optional[str] = None,
+) -> str:
+    weeks = get_week_bounds_for_clock(when)
     this_start, this_end = weeks["this_week"]
     last_start, last_end = weeks["last_week"]
+    # The section appears only when the founder has recurring commitments on record.
+    commitments_block = (
+        f"Recurring commitments:\n{commitments}\n\n" if commitments else ""
+    )
     return f"""\
 ------------------------
 The Interaction State
@@ -187,7 +233,7 @@ Recent conversation:
 Progress Memory:
 {progress}
 
-Current date and time:
+{commitments_block}Current date and time:
 {when}
 
 This calendar week (current week):

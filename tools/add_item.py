@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, field_validator
 from sqlalchemy.orm import Session
 
 from constants import ITEM_STATUSES, ITEM_TYPES, ITEM_WORK_MODES
-from memory.db import new_id
+from memory.db import create_id
 from memory.models import Item
 from tools import _fields
 from tools.write import choose_history_kind, record_history, require_parent, serialize_changes
@@ -34,27 +34,27 @@ class AddItemArgs(BaseModel):
     @field_validator("title")
     @classmethod
     def check_title(cls, v: str) -> str:
-        return _fields.non_empty(v, field_name="title")
+        return _fields.check_non_empty(v, field_name="title")
 
     @field_validator("type")
     @classmethod
     def check_type(cls, v: str) -> str:
-        return _fields.one_of(v, ITEM_TYPES, field_name="type")
+        return _fields.check_one_of(v, ITEM_TYPES, field_name="type")
 
     @field_validator("status")
     @classmethod
     def check_status(cls, v: str) -> str:
-        return _fields.one_of(v, ITEM_STATUSES, field_name="status")
+        return _fields.check_one_of(v, ITEM_STATUSES, field_name="status")
 
     @field_validator("work_mode")
     @classmethod
     def check_work_mode(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.one_of(v, ITEM_WORK_MODES, field_name="work_mode")
+        return _fields.check_one_of(v, ITEM_WORK_MODES, field_name="work_mode")
 
     @field_validator("parent_id")
     @classmethod
     def check_parent_id(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.item_id(v, field_name="parent_id")
+        return _fields.read_item_id(v, field_name="parent_id")
 
 
 class AddItemCall(BaseModel):
@@ -67,7 +67,7 @@ class AddItemCall(BaseModel):
 def run(db: Session, args: AddItemArgs, *, user_id: str, message_id: str) -> tuple[str, dict]:
     """Insert one item and its created history. The code assigns both ids."""
     require_parent(db, args.parent_id, user_id)
-    item_id = new_id("itm")
+    item_id = create_id("itm")
     written = {
         "title": args.title,
         "type": args.type,

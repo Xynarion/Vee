@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from memory.db import db_session
-from memory.operations.messages import create_message
-from memory.operations.users import get_or_create_user
-from memory.types import Turn
+from memory.db import open_db_session
+from memory.repository.messages import create_message
+from memory.repository.users import get_or_create_user
+from memory.domain.snapshots import Turn
 
 
-def _ingress_turn(
+def _run_ingress_turn(
     db: Session,
     *,
     platform: str,
@@ -41,7 +41,7 @@ def _ingress_turn(
     )
 
 
-def ingress_turn(
+def run_ingress_turn(
     *,
     platform: str,
     platform_user_id: str,
@@ -54,8 +54,8 @@ def ingress_turn(
     Used by perceive (role=user) and later testify (role=assistant).
     Does not build state.
     """
-    with db_session() as db:
-        return _ingress_turn(
+    with open_db_session() as db:
+        return _run_ingress_turn(
             db,
             platform=platform,
             platform_user_id=platform_user_id,

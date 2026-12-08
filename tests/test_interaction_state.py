@@ -9,10 +9,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from memory.db import db_session, new_id
+from memory.db import open_db_session, create_id
 from memory.models import Item, ItemHistory
-from memory.operations.ingress import ingress_turn
-from memory.operations.state import assemble_interaction_state
+from memory.repository.ingress import run_ingress_turn
+from memory.repository.state import assemble_interaction_state
 
 
 pytestmark = pytest.mark.skipif(
@@ -26,32 +26,32 @@ CLOCK = datetime(2026, 11, 14, 16, 45, tzinfo=ZoneInfo("Europe/London"))
 def test_assemble_interaction_state_prompt_ready() -> None:
     chat_id = f"m3_{uuid.uuid4().hex[:12]}"
 
-    prior_a = ingress_turn(
+    prior_a = run_ingress_turn(
         platform="telegram",
         platform_user_id=chat_id,
         role="user",
         text="Yesterday I shipped the pricing page.",
     )
-    ingress_turn(
+    run_ingress_turn(
         platform="telegram",
         platform_user_id=chat_id,
         role="assistant",
         text="Noted the pricing page ship.",
     )
-    ingress_turn(
+    run_ingress_turn(
         platform="telegram",
         platform_user_id=chat_id,
         role="user",
         text="Still blocked on Stripe keys.",
     )
 
-    active_invoice_id = new_id("itm")
-    active_landing_id = new_id("itm")
-    completed_id = new_id("itm")
-    family_id = new_id("itm")
+    active_invoice_id = create_id("itm")
+    active_landing_id = create_id("itm")
+    completed_id = create_id("itm")
+    family_id = create_id("itm")
     family_start = datetime(2026, 11, 15, 17, 0, tzinfo=timezone.utc)
 
-    with db_session() as db:
+    with open_db_session() as db:
         db.add_all(
             [
                 Item(
@@ -92,7 +92,7 @@ def test_assemble_interaction_state_prompt_ready() -> None:
         db.flush()
         db.add(
             ItemHistory(
-                id=new_id("hst"),
+                id=create_id("hst"),
                 item_id=completed_id,
                 kind="created",
                 source="user_message",
@@ -101,7 +101,7 @@ def test_assemble_interaction_state_prompt_ready() -> None:
         )
         db.add(
             ItemHistory(
-                id=new_id("hst"),
+                id=create_id("hst"),
                 item_id=completed_id,
                 kind="completed",
                 source="user_message",
@@ -109,7 +109,7 @@ def test_assemble_interaction_state_prompt_ready() -> None:
             )
         )
 
-    current = ingress_turn(
+    current = run_ingress_turn(
         platform="telegram",
         platform_user_id=chat_id,
         role="user",

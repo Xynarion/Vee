@@ -7,7 +7,7 @@ from typing import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from memory.db import new_id
+from memory.db import create_id
 from memory.models import Message
 from settings import STATE_HISTORY_WINDOW
 
@@ -22,7 +22,7 @@ def create_message(
 ) -> Message:
     """Insert one message row. Caller supplies identity + role + text."""
     message = Message(
-        id=new_id("msg"),
+        id=create_id("msg"),
         user_id=user_id,
         user_channel_id=user_channel_id,
         role=role,

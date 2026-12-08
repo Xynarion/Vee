@@ -8,10 +8,10 @@ import uuid
 import pytest
 from sqlalchemy import inspect, text
 
-from memory.db import db_session, get_engine
+from memory.db import open_db_session, get_engine
 from memory.models import Item, ItemHistory, Message, User, UserChannel
-from memory.operations.ingress import ingress_turn
-from memory.operations.messages import list_recent_messages
+from memory.repository.messages import list_recent_messages
+from tests.users import TEST_PLATFORM_USER_ID, test_turn
 
 
 pytestmark = pytest.mark.skipif(
@@ -23,9 +23,16 @@ pytestmark = pytest.mark.skipif(
 EXPECTED_TABLES = {
     "users",
     "user_channels",
+    "user_roles",
     "messages",
     "items",
     "items_history",
+    "recurrence_rules",
+    "prompt_calibration_experiments",
+    "prompt_calibration_tests",
+    "trace_turns",
+    "trace_operations",
+    "role_changes",
     "alembic_version",
 }
 
@@ -38,25 +45,18 @@ def test_schema_tables_exist() -> None:
 
 
 def test_ingress_round_trip() -> None:
-    chat_id = f"smoke_{uuid.uuid4().hex[:12]}"
     text = "Finished the landing page."
-
-    turn = ingress_turn(
-        platform="telegram",
-        platform_user_id=chat_id,
-        role="user",
-        text=text,
-    )
+    turn = test_turn(text)
 
     assert turn.platform == "telegram"
-    assert turn.platform_user_id == chat_id
+    assert turn.platform_user_id == TEST_PLATFORM_USER_ID
     assert turn.role == "user"
     assert turn.text == text
     assert turn.user_id.startswith("usr_")
     assert turn.channel_id.startswith("chn_")
     assert turn.message_id.startswith("msg_")
 
-    with db_session() as db:
+    with open_db_session() as db:
         user = db.get(User, turn.user_id)
         channel = db.get(UserChannel, turn.channel_id)
         message = db.get(Message, turn.message_id)
@@ -66,7 +66,7 @@ def test_ingress_round_trip() -> None:
         assert message is not None
         assert channel.user_id == user.id
         assert channel.platform == "telegram"
-        assert channel.platform_user_id == chat_id
+        assert channel.platform_user_id == TEST_PLATFORM_USER_ID
         assert message.user_id == user.id
         assert message.user_channel_id == channel.id
         assert message.role == "user"
@@ -78,15 +78,9 @@ def test_ingress_round_trip() -> None:
 
 def test_item_and_history_write() -> None:
     """Items + history are writable (M1 schema; full maintain path is M5)."""
-    chat_id = f"smoke_item_{uuid.uuid4().hex[:12]}"
-    turn = ingress_turn(
-        platform="telegram",
-        platform_user_id=chat_id,
-        role="user",
-        text="Still need to pay the server invoice.",
-    )
+    turn = test_turn("Still need to pay the server invoice.")
 
-    with db_session() as db:
+    with open_db_session() as db:
         item = Item(
             id=f"itm_{uuid.uuid4().hex[:16]}",
             user_id=turn.user_id,
@@ -121,4 +115,4 @@ def test_alembic_version_is_head() -> None:
     with get_engine().connect() as conn:
         row = conn.execute(text("SELECT version_num FROM alembic_version")).fetchone()
     assert row is not None
-    assert row[0] == "20261017_0001"
+    assert row[0] == "20261207_0005"

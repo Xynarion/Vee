@@ -30,5 +30,7 @@ class User(Base):
     )
 
     channels = relationship("UserChannel", back_populates="user")
+    roles = relationship("UserRole", back_populates="user", order_by="UserRole.role")
     messages = relationship("Message", back_populates="user")
     items = relationship("Item", back_populates="user")
+    recurrence_rules = relationship("RecurrenceRule", back_populates="user")

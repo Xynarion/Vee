@@ -17,7 +17,7 @@ FALLBACK_RESPONSE_TEXT = (
 )
 
 
-def safe_fallback(reason: str) -> Decision:
+def build_safe_fallback(reason: str) -> Decision:
     """Return a clarification Decision. `reason` is for logs only."""
     _ = reason  # caller logs; keep payload stable
     return Decision(

@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from pydantic import ValidationError
 
-from llm.fallback import safe_fallback
+from llm.fallback import build_safe_fallback
 from llm.schema import Decision
 
 logger = logging.getLogger(__name__)
@@ -80,4 +80,4 @@ def accept_model_output(raw_text: str) -> Decision:
         return parse_and_validate(raw_text)
     except DecisionValidationError as exc:
         logger.warning("model output rejected: %s", exc)
-        return safe_fallback(str(exc))
+        return build_safe_fallback(str(exc))

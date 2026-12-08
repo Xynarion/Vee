@@ -47,43 +47,43 @@ class UpdateItemArgs(BaseModel):
     @field_validator("id")
     @classmethod
     def check_id(cls, v: str) -> str:
-        return _fields.item_id(v, field_name="id")
+        return _fields.read_item_id(v, field_name="id")
 
     @field_validator("title")
     @classmethod
     def check_title(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.non_empty(v, field_name="title")
+        return _fields.check_non_empty(v, field_name="title")
 
     @field_validator("type")
     @classmethod
     def check_type(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.one_of(v, ITEM_TYPES, field_name="type")
+        return _fields.check_one_of(v, ITEM_TYPES, field_name="type")
 
     @field_validator("status")
     @classmethod
     def check_status(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.one_of(v, ITEM_STATUSES, field_name="status")
+        return _fields.check_one_of(v, ITEM_STATUSES, field_name="status")
 
     @field_validator("work_mode")
     @classmethod
     def check_work_mode(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.one_of(v, ITEM_WORK_MODES, field_name="work_mode")
+        return _fields.check_one_of(v, ITEM_WORK_MODES, field_name="work_mode")
 
     @field_validator("parent_id")
     @classmethod
     def check_parent_id(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.item_id(v, field_name="parent_id")
+        return _fields.read_item_id(v, field_name="parent_id")
 
     @model_validator(mode="after")
     def check_changes(self) -> "UpdateItemArgs":
         for name in _NOT_CLEARABLE:
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"update_item.{name} cannot be null; omit it to leave unchanged")
-        if not self.changes():
+        if not self.build_changes():
             raise ValueError("update_item must change at least one field")
         return self
 
-    def changes(self) -> dict:
+    def build_changes(self) -> dict:
         """Fields the model actually sent, excluding the id."""
         return self.model_dump(exclude_unset=True, exclude={"id"})
 
@@ -98,7 +98,7 @@ class UpdateItemCall(BaseModel):
 def run(db: Session, args: UpdateItemArgs, *, user_id: str, message_id: str) -> tuple[str, dict]:
     """Apply only the fields the model sent. Omitted stays; null clears."""
     item = load_owned_item(db, args.id, user_id)
-    applied = args.changes()
+    applied = args.build_changes()
     parent_id = applied.get("parent_id")
     if parent_id is not None:
         if parent_id == item.id:

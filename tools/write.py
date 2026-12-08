@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from memory.db import new_id
+from memory.db import create_id
 from memory.models import Item, ItemHistory
 
 
@@ -59,7 +59,7 @@ def record_history(
     changes: dict,
 ) -> ItemHistory:
     row = ItemHistory(
-        id=new_id("hst"),
+        id=create_id("hst"),
         item_id=item_id,
         message_id=message_id,
         kind=kind,

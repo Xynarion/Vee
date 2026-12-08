@@ -6,17 +6,26 @@ from datetime import datetime
 from typing import Iterable, Optional, Sequence
 from zoneinfo import ZoneInfo
 
-from memory.db import db_session
-from memory.models import Item, Message
-from memory.operations.items import list_progress_items
-from memory.operations.messages import list_recent_messages
-from memory.plate import (
+from memory.db import open_db_session
+from memory.models import Item, Message, RecurrenceRule
+from memory.repository.items import list_progress_items
+from memory.repository.messages import list_recent_messages
+from memory.repository.recurrence import list_rules_for_plate
+from memory.domain.plate import (
     format_clock,
+    format_commitments,
     format_progress_memory,
     format_recent_conversation,
     render_interaction_state,
 )
-from memory.types import HistorySnapshot, InteractionState, ItemSnapshot, Turn, TurnSnapshot
+from memory.domain.snapshots import (
+    HistorySnapshot,
+    InteractionState,
+    ItemSnapshot,
+    RuleSnapshot,
+    Turn,
+    TurnSnapshot,
+)
 from settings import DEFAULT_TIMEZONE, STATE_HISTORY_WINDOW
 
 
@@ -48,6 +57,24 @@ def _build_item_snapshot(item: Item) -> ItemSnapshot:
         start_at=item.start_at,
         end_at=item.end_at,
         history=history,
+        recurrence_rule_id=item.recurrence_rule_id,
+    )
+
+
+def _build_rule_snapshot(rule: RecurrenceRule) -> RuleSnapshot:
+    return RuleSnapshot(
+        id=rule.id,
+        item_type=str(rule.item_type),
+        title=rule.title,
+        status=str(rule.status),
+        pattern=str(rule.pattern),
+        times_per_week=rule.times_per_week,
+        weekdays=tuple(rule.weekdays or ()),
+        month_day=rule.month_day,
+        start_time=rule.start_time,
+        duration_minutes=rule.duration_minutes,
+        start_date=rule.start_date,
+        end_date=rule.end_date,
     )
 
 
@@ -56,6 +83,7 @@ def render_prompt(
     current_text: str,
     recent_turns: Sequence[TurnSnapshot],
     current_items: Sequence[ItemSnapshot],
+    current_rules: Sequence[RuleSnapshot] = (),
     now: Optional[datetime] = None,
     tz_name: str = DEFAULT_TIMEZONE,
 ) -> str:
@@ -66,6 +94,7 @@ def render_prompt(
         format_recent_conversation(recent_turns),
         format_progress_memory(current_items, tz_name),
         when,
+        format_commitments(current_rules) if current_rules else None,
     )
 
 
@@ -88,7 +117,7 @@ def assemble_interaction_state(
     tz_name: str = DEFAULT_TIMEZONE,
 ) -> InteractionState:
     """Load recent turns + Progress Memory for the turn's user; render the plate."""
-    with db_session() as db:
+    with open_db_session() as db:
         messages = list_recent_messages(
             db,
             turn.user_id,
@@ -100,11 +129,13 @@ def assemble_interaction_state(
             limit=STATE_HISTORY_WINDOW,
         )
         items = [_build_item_snapshot(i) for i in list_progress_items(db, turn.user_id)]
+        rules = [_build_rule_snapshot(r) for r in list_rules_for_plate(db, turn.user_id)]
 
     prompt = render_prompt(
         current_text=turn.text,
         recent_turns=recent,
         current_items=items,
+        current_rules=rules,
         now=now,
         tz_name=tz_name,
     )
@@ -113,4 +144,5 @@ def assemble_interaction_state(
         recent_turns=tuple(recent),
         current_items=tuple(items),
         prompt=prompt,
+        current_rules=tuple(rules),
     )

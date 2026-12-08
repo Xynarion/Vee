@@ -6,18 +6,18 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from lab.fixtures.common import render_interaction_state as render_lab_interaction_state
-from lab.fixtures.common import week_bounds_for_clock, with_current_message
-from lab.scenario import golden_remembering_02
-from memory.operations.state import render_prompt
-from memory.plate import (
+from lab.domain.fixtures.common import render_interaction_state as render_lab_interaction_state
+from lab.domain.fixtures.common import get_week_bounds_for_clock, build_with_current_message
+from lab.domain.scenario import golden_remembering_02
+from memory.repository.state import render_prompt
+from memory.domain.plate import (
     format_clock,
     format_progress_memory,
     format_recent_conversation,
     render_interaction_state,
-    week_bounds_for_clock as plate_weeks,
+    get_week_bounds_for_clock as plate_weeks,
 )
-from memory.types import HistorySnapshot, ItemSnapshot, TurnSnapshot
+from memory.domain.snapshots import HistorySnapshot, ItemSnapshot, TurnSnapshot
 
 
 def test_clock_matches_remembering_scenario() -> None:
@@ -25,7 +25,7 @@ def test_clock_matches_remembering_scenario() -> None:
         datetime(2026, 11, 14, 16, 45, tzinfo=ZoneInfo("Europe/London"))
     )
     assert when == "16:45, Saturday 14 November 2026, Europe/London"
-    assert plate_weeks(when) == week_bounds_for_clock(when)
+    assert plate_weeks(when) == get_week_bounds_for_clock(when)
     assert plate_weeks(when)["this_week"] == ("2026-11-09", "2026-11-15")
     assert plate_weeks(when)["last_week"] == ("2026-11-02", "2026-11-08")
 
@@ -131,13 +131,13 @@ def test_progress_memory_includes_schedule_and_grouped_carry() -> None:
 
 def test_with_current_message_still_rewrites_the_plate() -> None:
     state = render_interaction_state("old", "(none)", "(none)", "16:30, Saturday 14 November 2026, Europe/London")
-    updated = with_current_message(state, "what do i have today?")
+    updated = build_with_current_message(state, "what do i have today?")
     assert 'Current message:\n"what do i have today?"' in updated
     assert "16:30, Saturday 14 November 2026" in updated
 
 
 def test_lab_remembering_fixture_still_uses_the_shared_plate() -> None:
-    from lab.scenario import resolve_interaction_state
+    from lab.domain.scenario import resolve_interaction_state
 
     state = resolve_interaction_state("remembering-02", None)
     assert state.startswith("------------------------\nThe Interaction State")

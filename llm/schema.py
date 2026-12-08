@@ -7,7 +7,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from constants import ITEM_ID_RE
+from constants import ITEM_ID_RE, RULE_ID_RE
 from tools import ToolCall
 
 Responsibility = Literal["witness", "testify"]
@@ -30,14 +30,15 @@ def assert_item_ids(ids: List[str], *, field_name: str) -> List[str]:
         if not isinstance(value, str) or not ITEM_ID_RE.match(value):
             bad.append(repr(value))
     if bad:
+        invalid_text = ", ".join(bad)
         raise ValueError(
             f"{field_name} must be DB item ids matching itm_[0-9a-f]{{16}}; "
-            f"invalid: {', '.join(bad)}"
+            f"invalid: {invalid_text}"
         )
     return ids
 
 
-def _item_id(value: Optional[str], *, field_name: str) -> Optional[str]:
+def _read_item_id(value: Optional[str], *, field_name: str) -> Optional[str]:
     if value is None:
         return value
     if not ITEM_ID_RE.match(value):
@@ -45,13 +46,42 @@ def _item_id(value: Optional[str], *, field_name: str) -> Optional[str]:
     return value
 
 
-def _unique(values: List[str], *, field_name: str) -> List[str]:
+def _record_id(value: Optional[str], *, field_name: str) -> Optional[str]:
+    """An item id (itm_) or a recurring commitment id (rec_), where a finding or action names either."""
+    if value is None:
+        return value
+    if not (ITEM_ID_RE.match(value) or RULE_ID_RE.match(value)):
+        raise ValueError(
+            f"{field_name} must match itm_[0-9a-f]{{16}} or rec_[0-9a-f]{{16}}; got {value!r}"
+        )
+    return value
+
+
+def assert_record_ids(ids: List[str], *, field_name: str) -> List[str]:
+    if not isinstance(ids, list):
+        raise ValueError(f"{field_name} must be a list of ids")
+    bad = [
+        repr(value)
+        for value in ids
+        if not isinstance(value, str)
+        or not (ITEM_ID_RE.match(value) or RULE_ID_RE.match(value))
+    ]
+    if bad:
+        invalid_text = ", ".join(bad)
+        raise ValueError(
+            f"{field_name} must be item or commitment ids (itm_ or rec_ + 16 hex); "
+            f"invalid: {invalid_text}"
+        )
+    return ids
+
+
+def _dedupe(values: List[str], *, field_name: str) -> List[str]:
     if len(values) != len(set(values)):
         raise ValueError(f"{field_name} must not contain duplicates")
     return values
 
 
-def _optional_iso_date(value: Optional[str], *, field_name: str) -> Optional[str]:
+def _read_optional_iso_date(value: Optional[str], *, field_name: str) -> Optional[str]:
     if value is None:
         return None
     if not _ISO_DATE_RE.match(value):
@@ -69,7 +99,7 @@ class RequestedPeriod(BaseModel):
     @field_validator("start", "end")
     @classmethod
     def check_iso_date(cls, v: Optional[str], info) -> Optional[str]:
-        return _optional_iso_date(v, field_name=info.field_name)
+        return _read_optional_iso_date(v, field_name=info.field_name)
 
 
 class Understanding(BaseModel):
@@ -83,8 +113,8 @@ class Understanding(BaseModel):
 
     @field_validator("responsibilities")
     @classmethod
-    def unique_responsibilities(cls, v: List[str]) -> List[str]:
-        return _unique(v, field_name="responsibilities")
+    def dedupe_responsibilities(cls, v: List[str]) -> List[str]:
+        return _dedupe(v, field_name="responsibilities")
 
 
 class RecordFinding(BaseModel):
@@ -98,7 +128,7 @@ class RecordFinding(BaseModel):
     @field_validator("item_id")
     @classmethod
     def check_item_id(cls, v: Optional[str]) -> Optional[str]:
-        return _item_id(v, field_name="item_id")
+        return _record_id(v, field_name="item_id")
 
 
 class Uncertainty(BaseModel):
@@ -112,7 +142,7 @@ class Uncertainty(BaseModel):
     @field_validator("candidate_ids")
     @classmethod
     def check_ids(cls, v: List[str]) -> List[str]:
-        return assert_item_ids(_unique(v, field_name="candidate_ids"), field_name="candidate_ids")
+        return assert_record_ids(_dedupe(v, field_name="candidate_ids"), field_name="candidate_ids")
 
 
 class Evidence(BaseModel):
@@ -133,7 +163,7 @@ class RequiredAction(BaseModel):
     @field_validator("item_id")
     @classmethod
     def check_item_id(cls, v: Optional[str]) -> Optional[str]:
-        return _item_id(v, field_name="item_id")
+        return _record_id(v, field_name="item_id")
 
 
 class JudgeDecision(BaseModel):
@@ -165,7 +195,7 @@ class Scope(BaseModel):
     @field_validator("start", "end")
     @classmethod
     def check_iso_date(cls, v: Optional[str], info) -> Optional[str]:
-        return _optional_iso_date(v, field_name=info.field_name)
+        return _read_optional_iso_date(v, field_name=info.field_name)
 
 
 class Testimony(BaseModel):
@@ -186,15 +216,15 @@ class Testimony(BaseModel):
     @field_validator("item_ids")
     @classmethod
     def check_ids(cls, v: List[str]) -> List[str]:
-        return assert_item_ids(_unique(v, field_name="item_ids"), field_name="item_ids")
+        return assert_item_ids(_dedupe(v, field_name="item_ids"), field_name="item_ids")
 
     @field_validator("omitted_ids")
     @classmethod
     def check_omitted_ids(cls, v: List[str]) -> List[str]:
-        return assert_item_ids(_unique(v, field_name="omitted_ids"), field_name="omitted_ids")
+        return assert_item_ids(_dedupe(v, field_name="omitted_ids"), field_name="omitted_ids")
 
     @model_validator(mode="after")
-    def omitted_reason_required(self) -> "Testimony":
+    def check_omitted_reason_required(self) -> "Testimony":
         if self.omitted_ids and not (self.omitted_ids_reason or "").strip():
             raise ValueError("omitted_ids_reason required when omitted_ids is not empty")
         return self
@@ -209,11 +239,11 @@ class Say(BaseModel):
 
     @field_validator("types")
     @classmethod
-    def unique_types(cls, v: List[str]) -> List[str]:
-        return _unique(v, field_name="types")
+    def dedupe_types(cls, v: List[str]) -> List[str]:
+        return _dedupe(v, field_name="types")
 
     @model_validator(mode="after")
-    def testimony_required_when_typed(self) -> "Say":
+    def check_testimony_required_when_typed(self) -> "Say":
         if "testimony" in self.types and self.testimony is None:
             raise ValueError("Testimony payload required")
         return self

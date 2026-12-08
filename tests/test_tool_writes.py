@@ -14,10 +14,10 @@ from sqlalchemy import select
 load_dotenv()
 
 from constants import ITEM_ID_RE
-from memory.db import db_session
+from memory.db import open_db_session
 from memory.models import Item, ItemHistory
-from memory.operations.ingress import ingress_turn
-from memory.types import Turn
+from memory.repository.ingress import run_ingress_turn
+from memory.domain.snapshots import Turn
 from tools.add_item import AddItemArgs, AddItemCall
 from tools.add_item import run as run_add_item
 from tools.execute import execute_plan
@@ -64,8 +64,8 @@ UNSET = {
 }
 
 
-def founder(prefix: str = "m5") -> Turn:
-    return ingress_turn(
+def make_founder(prefix: str = "m5") -> Turn:
+    return run_ingress_turn(
         platform="telegram",
         platform_user_id=f"{prefix}_{uuid.uuid4().hex[:12]}",
         role="user",
@@ -82,7 +82,7 @@ def update_call(payload: dict) -> UpdateItemCall:
 
 
 def write_add(turn: Turn, **payload) -> str:
-    with db_session() as db:
+    with open_db_session() as db:
         item_id, _changes = run_add_item(
             db,
             AddItemArgs.model_validate(payload),
@@ -94,7 +94,7 @@ def write_add(turn: Turn, **payload) -> str:
 
 def write_update(turn: Turn, payload: dict) -> str:
     args = UpdateItemArgs.model_validate(payload)
-    with db_session() as db:
+    with open_db_session() as db:
         item_id, _changes = run_update_item(
             db, args, user_id=turn.user_id, message_id=turn.message_id
         )
@@ -102,7 +102,7 @@ def write_update(turn: Turn, payload: dict) -> str:
 
 
 def load(item_id: str) -> tuple[dict, list[dict]]:
-    with db_session() as db:
+    with open_db_session() as db:
         item = db.get(Item, item_id)
         assert item is not None
         columns = {name: getattr(item, name) for name in ITEM_FIELDS}
@@ -126,25 +126,25 @@ def load(item_id: str) -> tuple[dict, list[dict]]:
 
 
 def count_items(user_id: str) -> int:
-    with db_session() as db:
+    with open_db_session() as db:
         return len(db.scalars(select(Item.id).where(Item.user_id == user_id)).all())
 
 
-def as_utc(value: datetime) -> datetime:
+def convert_to_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
 
 
-def same(actual, expected) -> bool:
+def check_same(actual, expected) -> bool:
     if isinstance(expected, datetime):
-        return isinstance(actual, datetime) and as_utc(actual) == as_utc(expected)
+        return isinstance(actual, datetime) and convert_to_utc(actual) == convert_to_utc(expected)
     return actual == expected
 
 
 def format_value(value) -> str:
     if isinstance(value, datetime):
-        return as_utc(value).strftime("%Y-%m-%d %H:%M:%S")
+        return convert_to_utc(value).strftime("%Y-%m-%d %H:%M:%S")
     if isinstance(value, str) and value.endswith("+00:00") and "T" in value:
         return value.replace("T", " ").removesuffix("+00:00")
     if value is None:
@@ -165,7 +165,7 @@ def show(heading: str, *lines: str) -> None:
         print(f"  {line}")
 
 
-def history_with(history: list[dict], changes: dict) -> dict:
+def build_history_with(history: list[dict], changes: dict) -> dict:
     matches = [row for row in history if row["changes"] == changes]
     assert len(matches) == 1, history
     return matches[0]
@@ -181,7 +181,7 @@ def assert_history(row: dict, *, item_id: str, message_id: str, kind: str, chang
     assert row["changes"] == changes
 
 
-def assert_defaults(item: dict, turn: Turn, sent: set[str]) -> None:
+def check_defaults(item: dict, turn: Turn, sent: set[str]) -> None:
     assert ITEM_ID_RE.match(item["id"])
     assert item["user_id"] == turn.user_id
     assert item["created_at"] is not None
@@ -193,7 +193,7 @@ def assert_defaults(item: dict, turn: Turn, sent: set[str]) -> None:
 
 
 def test_add_task_writes_only_sent_columns_and_history() -> None:
-    turn = founder()
+    turn = make_founder()
     item_id = write_add(turn, title="Hit the gym", type="task")
     item, history = load(item_id)
     show(
@@ -207,7 +207,7 @@ def test_add_task_writes_only_sent_columns_and_history() -> None:
 
     assert item["title"] == "Hit the gym"
     assert item["type"] == "task"
-    assert_defaults(item, turn, {"status"})
+    check_defaults(item, turn, {"status"})
     assert len(history) == 1
     assert_history(
         history[0],
@@ -219,7 +219,7 @@ def test_add_task_writes_only_sent_columns_and_history() -> None:
 
 
 def test_add_event_without_start_stores_null_start() -> None:
-    turn = founder()
+    turn = make_founder()
     item_id = write_add(turn, title="Family meeting", type="event")
     item, history = load(item_id)
     show(
@@ -232,7 +232,7 @@ def test_add_event_without_start_stores_null_start() -> None:
 
     assert item["type"] == "event"
     assert item["start_at"] is None
-    assert_defaults(item, turn, set())
+    check_defaults(item, turn, set())
     assert history[0]["changes"]["type"] == "event"
     assert "start_at" not in history[0]["changes"]
 
@@ -248,7 +248,7 @@ def test_add_event_without_start_stores_null_start() -> None:
     ],
 )
 def test_add_sets_one_optional_column(field: str, value) -> None:
-    turn = founder()
+    turn = make_founder()
     item_id = write_add(turn, title="One column", type="task", **{field: value})
     item, history = load(item_id)
     show(
@@ -258,8 +258,8 @@ def test_add_sets_one_optional_column(field: str, value) -> None:
         f"history  {history[0]['kind']}  {format_value(history[0]['changes'])}",
     )
 
-    assert same(item[field], value)
-    assert_defaults(item, turn, {field, "status"} if field != "status" else {"status"})
+    assert check_same(item[field], value)
+    check_defaults(item, turn, {field, "status"} if field != "status" else {"status"})
     expected = {"title": "One column", "type": "task", "status": item["status"]}
     if field != "status":
         expected[field] = value.isoformat() if isinstance(value, datetime) else value
@@ -269,15 +269,15 @@ def test_add_sets_one_optional_column(field: str, value) -> None:
 
 
 def test_add_parent_must_belong_to_the_same_user() -> None:
-    owner = founder("parent")
-    other = founder("other")
+    owner = make_founder("parent")
+    other = make_founder("other")
     parent_id = write_add(owner, title="Landing page", type="task")
 
     child_id = write_add(owner, title="Hero copy", type="task", parent_id=parent_id)
     child, history = load(child_id)
     assert child["parent_id"] == parent_id
     assert history[0]["changes"]["parent_id"] == parent_id
-    assert_defaults(child, owner, {"parent_id", "status"})
+    check_defaults(child, owner, {"parent_id", "status"})
 
     before = count_items(other.user_id)
     with pytest.raises(Exception, match="parent"):
@@ -293,7 +293,7 @@ def test_add_parent_must_belong_to_the_same_user() -> None:
 
 
 def test_update_changes_one_column_and_leaves_the_rest() -> None:
-    turn = founder()
+    turn = make_founder()
     parent_id = write_add(turn, title="Parent", type="task")
     item_id = write_add(
         turn,
@@ -324,14 +324,14 @@ def test_update_changes_one_column_and_leaves_the_rest() -> None:
         write_update(turn, {"id": item_id, field: value})
         item, history = load(item_id)
         print(f"  {field:<10} {format_value(item[field]):<22} kind {kind}")
-        assert same(item[field], value)
+        assert check_same(item[field], value)
         for name in ITEM_FIELDS:
             if name in {field, "updated_at"}:
                 continue
             assert item[name] == current[name], name
         stored = value.isoformat() if isinstance(value, datetime) else value
         assert_history(
-            history_with(history, {field: stored}),
+            build_history_with(history, {field: stored}),
             item_id=item_id,
             message_id=turn.message_id,
             kind=kind,
@@ -346,14 +346,14 @@ def test_update_changes_one_column_and_leaves_the_rest() -> None:
 
 @pytest.mark.parametrize("status", ["cancelled", "dropped", "blocked"])
 def test_update_status_chooses_history_kind(status: str) -> None:
-    turn = founder()
+    turn = make_founder()
     item_id = write_add(turn, title="Gym", type="task")
     write_update(turn, {"id": item_id, "status": status})
     item, history = load(item_id)
     assert item["status"] == status
     assert item["title"] == "Gym"
     kind = status if status in {"cancelled", "dropped"} else "updated"
-    row = history_with(history, {"status": status})
+    row = build_history_with(history, {"status": status})
     show(
         f"update status → {status}",
         f"item     {item_id}",
@@ -366,7 +366,7 @@ def test_update_status_chooses_history_kind(status: str) -> None:
 
 @pytest.mark.parametrize("field", ["parent_id", "start_at", "end_at", "due_at", "work_mode"])
 def test_update_null_clears_and_omit_keeps(field: str) -> None:
-    turn = founder()
+    turn = make_founder()
     parent_id = write_add(turn, title="Parent", type="task")
     item_id = write_add(
         turn,
@@ -381,7 +381,7 @@ def test_update_null_clears_and_omit_keeps(field: str) -> None:
     write_update(turn, {"id": item_id, field: None})
     cleared, history = load(item_id)
     assert cleared[field] is None
-    cleared_row = history_with(history, {field: None})
+    cleared_row = build_history_with(history, {field: None})
     assert cleared_row["kind"] == "updated"
     assert cleared_row["message_id"] == turn.message_id
 
@@ -389,7 +389,7 @@ def test_update_null_clears_and_omit_keeps(field: str) -> None:
     kept, history = load(item_id)
     assert kept["title"] == "Still scheduled"
     assert kept[field] is None
-    assert history_with(history, {"title": "Still scheduled"})["kind"] == "updated"
+    assert build_history_with(history, {"title": "Still scheduled"})["kind"] == "updated"
     restored = {
         "parent_id": parent_id,
         "start_at": START,
@@ -399,13 +399,13 @@ def test_update_null_clears_and_omit_keeps(field: str) -> None:
     }[field]
     write_update(turn, {"id": item_id, field: restored})
     filled, _history = load(item_id)
-    assert same(filled[field], restored)
+    assert check_same(filled[field], restored)
 
     snapshot, _history = load(item_id)
     write_update(turn, {"id": item_id, "title": "Untouched deadline"})
     after, history = load(item_id)
-    assert same(after[field], snapshot[field])
-    untouched = history_with(history, {"title": "Untouched deadline"})
+    assert check_same(after[field], snapshot[field])
+    untouched = build_history_with(history, {"title": "Untouched deadline"})
     assert field not in untouched["changes"]
     show(
         f"clear {field}, then leave it out",
@@ -418,7 +418,7 @@ def test_update_null_clears_and_omit_keeps(field: str) -> None:
 
 @pytest.mark.parametrize("field", ["title", "type", "status"])
 def test_null_required_field_is_rejected_before_a_write(field: str) -> None:
-    turn = founder()
+    turn = make_founder()
     item_id = write_add(turn, title="Stay", type="task", status="todo")
     before, before_history = load(item_id)
     with pytest.raises(ValidationError):
@@ -436,8 +436,8 @@ def test_empty_title_is_rejected() -> None:
 
 
 def test_unknown_id_other_user_and_self_parent_do_not_write() -> None:
-    owner = founder("owner")
-    stranger = founder("stranger")
+    owner = make_founder("owner")
+    stranger = make_founder("stranger")
     item_id = write_add(owner, title="Mine", type="task", due_at=DUE)
     before, before_history = load(item_id)
 
@@ -469,7 +469,7 @@ def test_unknown_id_other_user_and_self_parent_do_not_write() -> None:
 
 
 def test_failed_plan_rolls_back_earlier_calls() -> None:
-    turn = founder()
+    turn = make_founder()
     calls = [
         add_call(title="Should roll back", type="task"),
         update_call({"id": "itm_" + "cd" * 8, "status": "completed"}),
@@ -486,14 +486,14 @@ def test_failed_plan_rolls_back_earlier_calls() -> None:
 
 
 def test_empty_plan_writes_nothing() -> None:
-    turn = founder()
+    turn = make_founder()
     assert execute_plan([], user_id=turn.user_id, message_id=turn.message_id) == []
     assert count_items(turn.user_id) == 0
     show("empty plan", "wrote nothing")
 
 
 def test_search_items_is_not_executed_and_rolls_back() -> None:
-    turn = founder()
+    turn = make_founder()
     results = execute_plan(
         [
             add_call(title="Do not keep", type="task"),

@@ -18,7 +18,7 @@ _engine = None
 _SessionLocal = None
 
 
-def database_url() -> str:
+def get_database_url() -> str:
     url = (os.getenv("DATABASE_URL") or "").strip()
     if not url:
         raise RuntimeError(
@@ -30,7 +30,7 @@ def database_url() -> str:
 def get_engine():
     global _engine
     if _engine is None:
-        _engine = create_engine(database_url(), pool_pre_ping=True)
+        _engine = create_engine(get_database_url(), pool_pre_ping=True)
     return _engine
 
 
@@ -46,12 +46,12 @@ def init_db() -> None:
     Base.metadata.create_all(bind=get_engine())
 
 
-def new_id(prefix: str) -> str:
+def create_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:16]}"
 
 
 @contextmanager
-def db_session() -> Session:
+def open_db_session() -> Session:
     session = get_session_factory()()
     try:
         yield session

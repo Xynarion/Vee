@@ -61,39 +61,39 @@ class SearchItemsArgs(BaseModel):
     @field_validator("status", "type", "work_mode", mode="before")
     @classmethod
     def coerce_single_value(cls, v):
-        return _fields.as_list(v)
+        return _fields.convert_to_list(v)
 
     @field_validator("query")
     @classmethod
     def check_query(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.non_empty(v, field_name="query")
+        return _fields.check_non_empty(v, field_name="query")
 
     @field_validator("ids")
     @classmethod
     def check_ids(cls, v: Optional[List[str]]) -> Optional[List[str]]:
         for value in v or []:
-            _fields.item_id(value, field_name="ids")
+            _fields.read_item_id(value, field_name="ids")
         return v
 
     @field_validator("status")
     @classmethod
     def check_status(cls, v: Optional[List[str]]) -> Optional[List[str]]:
-        return _fields.all_one_of(v, ITEM_STATUSES, field_name="status")
+        return _fields.check_all_one_of(v, ITEM_STATUSES, field_name="status")
 
     @field_validator("type")
     @classmethod
     def check_type(cls, v: Optional[List[str]]) -> Optional[List[str]]:
-        return _fields.all_one_of(v, ITEM_TYPES, field_name="type")
+        return _fields.check_all_one_of(v, ITEM_TYPES, field_name="type")
 
     @field_validator("work_mode")
     @classmethod
     def check_work_mode(cls, v: Optional[List[str]]) -> Optional[List[str]]:
-        return _fields.all_one_of(v, ITEM_WORK_MODES, field_name="work_mode")
+        return _fields.check_all_one_of(v, ITEM_WORK_MODES, field_name="work_mode")
 
     @field_validator("parent_id")
     @classmethod
     def check_parent_id(cls, v: Optional[str]) -> Optional[str]:
-        return _fields.item_id(v, field_name="parent_id")
+        return _fields.read_item_id(v, field_name="parent_id")
 
     @model_validator(mode="after")
     def check_consistency(self) -> "SearchItemsArgs":

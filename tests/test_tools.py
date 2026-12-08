@@ -53,17 +53,17 @@ def test_add_item_bad_enum_rejected() -> None:
 
 def test_update_item_changes_exclude_omitted_fields() -> None:
     args = UpdateItemArgs(id=ITEM_ID, due_at="2026-10-22T00:00:00+01:00")
-    assert set(args.changes()) == {"due_at"}
+    assert set(args.build_changes()) == {"due_at"}
 
 
 def test_update_item_null_clears() -> None:
     args = UpdateItemArgs(id=ITEM_ID, due_at=None)
-    assert args.changes() == {"due_at": None}
+    assert args.build_changes() == {"due_at": None}
 
 
 def test_update_item_title_is_a_rename() -> None:
     args = UpdateItemArgs(id=ITEM_ID, title="Chase the Acme invoice")
-    assert args.changes() == {"title": "Chase the Acme invoice"}
+    assert args.build_changes() == {"title": "Chase the Acme invoice"}
 
 
 def test_update_item_without_changes_rejected() -> None:

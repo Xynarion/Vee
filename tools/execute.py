@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
-from memory.db import db_session
+from memory.db import open_db_session
 from tools.add_item import AddItemCall
 from tools.add_item import run as run_add_item
+from tools.manage_commitments import ManageCommitmentsCall
+from tools.manage_commitments import run as run_manage_commitments
 from tools.update_item import UpdateItemCall
 from tools.update_item import run as run_update_item
 from tools.write import ToolWriteError
@@ -37,7 +39,7 @@ def execute_plan(
     if not tool_calls:
         return []
     try:
-        with db_session() as db:
+        with open_db_session() as db:
             return _run_plan(db, tool_calls, user_id=user_id, message_id=message_id)
     except _PlanFailed as failed:
         return failed.results
@@ -72,4 +74,6 @@ def _run_call(db, call, *, user_id: str, message_id: str) -> tuple[str, dict]:
         return run_add_item(db, call.args, user_id=user_id, message_id=message_id)
     if isinstance(call, UpdateItemCall):
         return run_update_item(db, call.args, user_id=user_id, message_id=message_id)
+    if isinstance(call, ManageCommitmentsCall):
+        return run_manage_commitments(db, call.args, user_id=user_id, message_id=message_id)
     raise ToolWriteError(f"{getattr(call, 'name', 'tool')} is not executed")

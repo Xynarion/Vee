@@ -33,6 +33,7 @@ class ItemHistory(Base):
             "user_message",
             "assistant_inference",
             "daily_carryover",
+            "recurrence_rule",
             name="item_history_source_enum",
         ),
         nullable=False,
