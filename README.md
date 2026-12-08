@@ -77,7 +77,9 @@ The capabilities and requirements here came out of that research.
 
 **M5 in progress** — Execute Decisions & Maintain Progress Memory.
 
-**Lab:** local Together benchmark dashboard — see [lab/README.md](lab/README.md). `docker compose up` serves it at http://127.0.0.1:8010
+**Also built:** recurring commitments with the Clerk (a background scheduler), founder and developer roles, the turn workflow, and the Tracer. See the sections at the end of this file.
+
+**Lab:** one token-locked shell with three apps (Tracer, Calibration Bay, Access Bay). See [lab/README.md](lab/README.md). `docker compose up` serves it at http://127.0.0.1:8010 once `LAB_ACCESS_TOKEN` is set.
 
 Full milestone list (M1–M8): [MILESTONES.md](MILESTONES.md).
 
@@ -87,7 +89,7 @@ Postgres runs in Docker. App can run on the host or in Compose.
 
 ```bash
 cd company-progress-memory-mechanism
-cp .env.example .env   # fill secrets; keep .env out of git
+python3 scripts/make_env.py   # writes .env with fresh random secrets; keep .env out of git
 
 docker compose up -d db
 
@@ -96,17 +98,17 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 alembic upgrade head
-# or: docker compose --profile migrate run --rm migrate
+# In Compose there is nothing to run: the app migrates the database every time it starts.
 
 pytest
 ```
 
-Stop the stack: `docker compose down` (add `-v` to wipe the Postgres volume). Lab results in `lab/data/` stay.
+Stop the stack: `docker compose down` (add `-v` to wipe the Postgres volume, which also wipes Lab experiments and traces, because they live in the same Postgres).
 
 ## M2 — Communication: Telegram Bot
 
 1. Put `TELEGRAM_BOT_TOKEN`, `WEBHOOK_URL`, and `TELEGRAM_WEBHOOK_SECRET` in `.env`.
-2. Start DB (and migrate if needed), then the app:
+2. Start the stack. The app migrates the database on start:
 
 ```bash
 docker compose up -d
@@ -132,7 +134,7 @@ After ingress, `assemble_interaction_state(turn)` loads recent messages (excludi
 pytest tests/test_interaction_state.py
 ```
 
-Schema: `memory/models/`. Ops: `memory/operations/` (incl. `state.py`). Transport: `api/telegram/`.
+Schema: `memory/models/`. Ops: `memory/repository/` (incl. `state.py`). Transport: `api/telegram/`.
 
 ## M4 — Vee's Central Decision-Making
 
@@ -143,3 +145,39 @@ pytest tests/test_llm_contract.py tests/test_llm_infer.py tests/test_telegram_we
 ```
 
 Contract: `llm/schema.py`. Inference: `llm/infer.py`. Parse and validate: `llm/validate.py`.
+
+## Recurring commitments and the Clerk
+
+When you say something that goes on repeating ("gym 3 times a week", "standup every weekday"), Vee keeps one **recurrence rule** instead of a pile of copies. Each rule stores how often it repeats (daily, weekly on given days, or N times a week), a start date, an optional end date, and whether it is still active.
+
+- Vee uses one tool for this: `manage_commitments` (create, change, pause, resume, or end a rule). One-off work still uses `add_item` and `update_item`.
+- The **Clerk** is a background loop inside the app. It wakes every `CLERK_INTERVAL_MINUTES` (default 10), looks at active rules, and fills the next `RECURRENCE_HORIZON_DAYS` (default 14) with real work items, one per occurrence. Each occurrence is its own item with its own status and history, linked to its rule.
+- A database rule makes it impossible to create the same occurrence twice, so a restart, a crash, or two Clerks at once cannot duplicate anything. A restart after an outage catches up on what was missed, up to `RECURRENCE_CATCHUP_DAYS` (default 31) back. Only one Clerk runs at a time (a Postgres advisory lock).
+- Old traces are cleared by the same loop (see `TRACE_RETENTION_DAYS`).
+
+Code: `clerk/`, `memory/repository/recurrence.py`, `tools/manage_commitments.py`. Tests: `tests/test_commitments.py`, `tests/test_clerk.py`, `tests/test_recurrence.py`.
+
+## Roles
+
+Every user has at least one company role: `founder` or `developer`. **A new Telegram user becomes a founder by default.** Founders see everything in the Lab and can change roles. A developer sees only their own turns and cannot change roles. The last founder cannot be removed. Code: `memory/repository/users.py`, `lab/apps/access_bay/`. Tests: `tests/test_roles.py`.
+
+## The turn workflow
+
+A Telegram message is handled by `workflow/handle_turn`, a short list of operations: ingress, assemble state, infer decision, validate, execute plan, format reply, send reply, record reply. The webhook only hands the message over and returns. Gates (a message you are not allowed to send, an AI failure, a bad decision) end the turn with a safe text instead of crashing. Code: `workflow/`. Tests: `tests/test_workflow.py`.
+
+## The Tracer
+
+Every operation in a turn is recorded as a **trace** in Postgres (`trace_turns`, `trace_operations`): what went in, what was logged, what came out, how long it took, and for the AI step, tokens and cost. Secrets are removed before saving, each payload is capped at 64 KiB, and traces older than `TRACE_RETENTION_DAYS` (default 30) are deleted. If recording fails, the chat still works. Set `TRACE_ENABLED=false` to turn it off. Cost is an estimate from `TRACE_INPUT_USD_PER_MTOK` and `TRACE_OUTPUT_USD_PER_MTOK`. Read traces in the Lab's Tracer app. Code: `lab/apps/tracer/`, `workflow/records.py`. Tests: `tests/test_traces.py`.
+
+## Running everything
+
+```bash
+python3 scripts/make_env.py   # creates .env with random secrets and asks for your Telegram and Together keys
+docker compose up -d     # db, app (migrates on start), lab (waits for the app)
+```
+
+The app is on port 8000. The Lab is on http://127.0.0.1:8010 and is published to this machine only.
+
+## The Inspector
+
+`/inspector` is a read-only page of the recorded items, their history, and the messages behind them. The login is the `INSPECTOR_TOKEN` alone: open the page and enter it (it is kept in that browser tab only). It shows the earliest founder's items. To pin it to one Telegram user instead, set `INSPECTOR_TELEGRAM_ID`. Code: `api/inspector/`. Tests: `tests/test_inspector.py`.

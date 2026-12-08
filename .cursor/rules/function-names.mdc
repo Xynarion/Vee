@@ -1,0 +1,31 @@
+---
+description: Every function name starts with a verb (Python and JavaScript)
+alwaysApply: true
+---
+
+# Function names start with a verb
+
+Every function, method, nested function, arrow function, callback key and
+fixture function must begin with a verb that says what it does.
+
+- Python: `build_plate`, `find_owned_rule`, `read_trace_retention_days`,
+  `_dedupe`, `check_slot_fits`.
+- JavaScript: `buildChip`, `loadCrew`, `escapeHtml`, `handleRoute`,
+  `formatMs`, `findInRoot`.
+
+Not allowed: bare nouns or adjectives as function names (`rule`, `items`,
+`now`, `turn_summary`, `new_id`, `trace_enabled`, `esc`, `fmt`, `$`, `list`).
+
+Notes:
+
+- `is_`, `has_`, `can_` are fine for yes/no functions.
+- Pytest tests keep the `test_` prefix. A fixture function gets a verb name and
+  sets `@pytest.fixture(name="client")` when the test argument name must stay short.
+- Variables, fields and keyword arguments are not functions and keep noun names
+  (`cost_usd`, `changes`, `rule`). When a function would share a name with one of
+  them, the verb prefix is what keeps them apart.
+- Dunder methods (`__init__`) and framework hooks whose names are fixed by the
+  framework (DOM `onclick`, `onload`) are exempt.
+- When adding a function, pick the verb first. When renaming one, update every
+  caller, string reference (`__all__`, `monkeypatch.setattr("...")`,
+  `patch("...")`) and the docs.
