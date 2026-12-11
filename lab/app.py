@@ -34,6 +34,7 @@ from lab.runner import (  # noqa: E402
 )
 from settings import check_inference_live_ready  # noqa: E402
 from lab.apps.access_bay.api import router as access_bay_router
+from lab.apps.memory.api import router as memory_router
 from lab.apps.overwatch.api import router as overwatch_router
 from lab.auth import Actor, get_access_token, check_login, get_optional_actor, require_token
 from lab.apps.tracer.api import router as tracer_router
@@ -338,6 +339,7 @@ def create_app() -> FastAPI:
 
     app.include_router(guarded)
     app.include_router(access_bay_router)
+    app.include_router(memory_router)
     app.include_router(tracer_router)
     app.include_router(overwatch_router)
 

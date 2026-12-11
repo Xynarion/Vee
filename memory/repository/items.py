@@ -260,6 +260,55 @@ def find_owned_item(db: Session, user_id: str, item_id: str) -> Optional[Item]:
     return db.scalar(select(Item).where(Item.id == item_id, Item.user_id == user_id))
 
 
+def escape_item_search(text: str) -> str:
+    """Escape LIKE wildcards so a search string is matched literally."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _build_item_search_filter(user_id: str, search: Optional[str]):
+    query = select(Item).where(Item.user_id == user_id)
+    needle = (search or "").strip()
+    if needle:
+        pattern = f"%{escape_item_search(needle)}%"
+        query = query.where(
+            or_(Item.id.ilike(pattern, escape="\\"), Item.title.ilike(pattern, escape="\\"))
+        )
+    return query
+
+
+def list_items_page(
+    db: Session,
+    user_id: str,
+    *,
+    search: Optional[str] = None,
+    limit: int = 25,
+    offset: int = 0,
+) -> list[Item]:
+    """One page of this user's items for Lab Memory, newest update first."""
+    query = _build_item_search_filter(user_id, search).order_by(
+        Item.updated_at.desc(), Item.id.desc()
+    )
+    rows = db.scalars(query.offset(offset).limit(limit)).all()
+    return list(rows)
+
+
+def count_items_matching(
+    db: Session,
+    user_id: str,
+    *,
+    search: Optional[str] = None,
+) -> int:
+    """How many of this user's items match the Memory search."""
+    needle = (search or "").strip()
+    query = select(func.count()).select_from(Item).where(Item.user_id == user_id)
+    if needle:
+        pattern = f"%{escape_item_search(needle)}%"
+        query = query.where(
+            or_(Item.id.ilike(pattern, escape="\\"), Item.title.ilike(pattern, escape="\\"))
+        )
+    return db.scalar(query) or 0
+
+
 def list_item_history(db: Session, item_id: str) -> list[ItemHistory]:
     """History rows for one item, oldest first."""
     rows = db.scalars(

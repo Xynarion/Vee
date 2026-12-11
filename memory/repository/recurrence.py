@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any, Optional, Sequence
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ from memory.domain.recurrence import (
     get_today_in,
     list_slots_for_due_day,
 )
+from memory.repository.items import escape_item_search
 from settings import DEFAULT_TIMEZONE, get_recurrence_catchup_days
 
 _ITEM_TABLE = Item.__table__
@@ -72,6 +73,60 @@ def count_rules_for_plate(db: Session, user_id: str) -> int:
         )
         or 0
     )
+
+
+def _build_rule_search_filter(user_id: str, search: Optional[str]):
+    query = select(RecurrenceRule).where(RecurrenceRule.user_id == user_id)
+    needle = (search or "").strip()
+    if needle:
+        pattern = f"%{escape_item_search(needle)}%"
+        query = query.where(
+            or_(
+                RecurrenceRule.id.ilike(pattern, escape="\\"),
+                RecurrenceRule.title.ilike(pattern, escape="\\"),
+            )
+        )
+    return query
+
+
+def list_rules_page(
+    db: Session,
+    user_id: str,
+    *,
+    search: Optional[str] = None,
+    limit: int = 25,
+    offset: int = 0,
+) -> list[RecurrenceRule]:
+    """One page of this user's recurrence rules for Lab Memory, newest update first."""
+    query = _build_rule_search_filter(user_id, search).order_by(
+        RecurrenceRule.updated_at.desc(), RecurrenceRule.id.desc()
+    )
+    rows = db.scalars(query.offset(offset).limit(limit)).all()
+    return list(rows)
+
+
+def count_rules_matching(
+    db: Session,
+    user_id: str,
+    *,
+    search: Optional[str] = None,
+) -> int:
+    """How many of this user's recurrence rules match the Memory search."""
+    needle = (search or "").strip()
+    query = (
+        select(func.count())
+        .select_from(RecurrenceRule)
+        .where(RecurrenceRule.user_id == user_id)
+    )
+    if needle:
+        pattern = f"%{escape_item_search(needle)}%"
+        query = query.where(
+            or_(
+                RecurrenceRule.id.ilike(pattern, escape="\\"),
+                RecurrenceRule.title.ilike(pattern, escape="\\"),
+            )
+        )
+    return db.scalar(query) or 0
 
 
 def list_active_rule_ids(db: Session) -> list[str]:
