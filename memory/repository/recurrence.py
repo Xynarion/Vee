@@ -2,6 +2,9 @@
 
 Occurrences are ordinary rows in `items`. The pair (recurrence_rule_id, occurrence_key)
 is unique, so a slot can never exist twice, however many times generation runs.
+
+The Clerk creates an occurrence only when `next_due` is due (create-on-due), then advances
+`next_due`. Prefilling a horizon is not used.
 """
 
 from __future__ import annotations
@@ -9,7 +12,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any, Optional, Sequence
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -17,17 +20,14 @@ from memory.db import create_id
 from memory.models import Item, ItemHistory, RecurrenceRule, User
 from memory.domain.recurrence import (
     Slot,
-    get_generation_window,
-    get_key_day,
+    find_first_due_on_or_after,
+    find_next_due_after,
     find_slot_for_key,
-    list_slots_in_window,
+    get_key_day,
     get_today_in,
+    list_slots_for_due_day,
 )
-from settings import (
-    DEFAULT_TIMEZONE,
-    get_recurrence_catchup_days,
-    get_recurrence_horizon_days,
-)
+from settings import DEFAULT_TIMEZONE, get_recurrence_catchup_days
 
 _ITEM_TABLE = Item.__table__
 
@@ -57,6 +57,21 @@ def list_rules_for_plate(db: Session, user_id: str) -> list[RecurrenceRule]:
         .order_by(RecurrenceRule.created_at.asc(), RecurrenceRule.id.asc())
     ).all()
     return list(rows)
+
+
+def count_rules_for_plate(db: Session, user_id: str) -> int:
+    """How many active/paused commitments this user has."""
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(RecurrenceRule)
+            .where(
+                RecurrenceRule.user_id == user_id,
+                RecurrenceRule.status.in_(("active", "paused")),
+            )
+        )
+        or 0
+    )
 
 
 def list_active_rule_ids(db: Session) -> list[str]:
@@ -150,47 +165,102 @@ def _insert_slot(
     return created
 
 
+def _end_rule(rule: RecurrenceRule) -> None:
+    rule.status = "ended"
+    rule.next_due = None
+
+
+def _advance_next_due(rule: RecurrenceRule, after: date) -> None:
+    """Move next_due past `after`, or end the rule when nothing remains in range."""
+    following = find_next_due_after(rule, after)
+    if following is None or (rule.end_date is not None and following > rule.end_date):
+        _end_rule(rule)
+    else:
+        rule.next_due = following
+
+
+def ensure_next_due(rule: RecurrenceRule, *, from_day: Optional[date] = None) -> None:
+    """Set next_due when missing. Used on create and after schedule rewinds."""
+    if rule.next_due is not None:
+        return
+    start = from_day if from_day is not None else rule.start_date
+    due = find_first_due_on_or_after(rule, start)
+    if due is None or (rule.end_date is not None and due > rule.end_date):
+        _end_rule(rule)
+    else:
+        rule.next_due = due
+
+
 def generate_occurrences(
     db: Session,
     rule: RecurrenceRule,
     *,
     now: datetime,
     message_id: Optional[str] = None,
-    horizon_days: Optional[int] = None,
     catchup_days: Optional[int] = None,
 ) -> list[str]:
-    """Fill in the occurrences a rule owes. Safe to repeat. Returns the new item ids."""
+    """Create occurrences whose next_due is due today or earlier. Safe to repeat.
+
+    Walks one due day at a time (catch-up after outage), never prefills a horizon.
+    Dates older than the catch-up window are skipped without creating items.
+    """
+    if rule.status != "active":
+        return []
+
     tz_name = read_user_timezone(db, rule.user_id)
     today = get_today_in(now, tz_name)
-    window = get_generation_window(
-        rule,
-        today,
-        horizon_days=horizon_days if horizon_days is not None else get_recurrence_horizon_days(),
-        catchup_days=catchup_days if catchup_days is not None else get_recurrence_catchup_days(),
-    )
+    catchup = catchup_days if catchup_days is not None else get_recurrence_catchup_days()
+    earliest = today - timedelta(days=catchup)
+
+    ensure_next_due(rule, from_day=rule.start_date)
     created: list[str] = []
-    if window is not None:
-        start, end = window
-        for slot in list_slots_in_window(rule, start, end, tz_name):
+
+    # Bound the loop so a bad rule cannot spin forever.
+    for _ in range(catchup + 2):
+        if rule.status != "active" or rule.next_due is None:
+            break
+        if rule.next_due > today:
+            break
+        if rule.end_date is not None and rule.next_due > rule.end_date:
+            _end_rule(rule)
+            break
+
+        due_day = rule.next_due
+        if due_day < earliest:
+            # Jump to the catch-up window instead of stepping day-by-day across a long outage.
+            jumped = find_first_due_on_or_after(rule, earliest)
+            if jumped is None or (rule.end_date is not None and jumped > rule.end_date):
+                _end_rule(rule)
+                break
+            rule.next_due = jumped
+            continue
+
+        for slot in list_slots_for_due_day(rule, due_day, tz_name):
             item_id = _insert_slot(db, rule, slot, message_id=message_id)
             if item_id is not None:
                 created.append(item_id)
-        rule.generated_through = end
-    if rule.end_date is not None and today > rule.end_date and rule.status != "ended":
-        rule.status = "ended"
+        _advance_next_due(rule, due_day)
+
+    if (
+        rule.status == "active"
+        and rule.end_date is not None
+        and today > rule.end_date
+        and (rule.next_due is None or rule.next_due > rule.end_date)
+    ):
+        _end_rule(rule)
+
     db.flush()
     return created
 
 
 def rewind_generation(rule: RecurrenceRule, today: date, *, skip_gap: bool = False) -> None:
-    """After a schedule change, start filling in again from today. Existing slots are kept.
+    """After a schedule change or resume, next owed day is the first due on/after today.
 
-    With skip_gap (a resume), the days the rule was paused are never backfilled."""
-    yesterday = today - timedelta(days=1)
-    if skip_gap:
-        rule.generated_through = yesterday
-    elif rule.generated_through is None or rule.generated_through > yesterday:
-        rule.generated_through = yesterday
+    `skip_gap` (resume from pause) intentionally does not backfill the paused days.
+    """
+    del skip_gap  # same pointer: never backfill past days on rewind
+    rule.next_due = None
+    ensure_next_due(rule, from_day=today)
 
 
 def reconcile_future_occurrences(

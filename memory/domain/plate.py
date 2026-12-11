@@ -174,7 +174,7 @@ def format_progress_memory(items: Sequence[Any], tz_name: str = DEFAULT_TIMEZONE
 
 
 def format_commitment(rule: Any) -> str:
-    """One line per recurring commitment: id, type, status, title, pattern, time, dates."""
+    """One line per recurring commitment: id, type, status, title, pattern, next_due, dates."""
     line = f"{rule.id} | {rule.item_type} | {rule.status} | {rule.title}"
     pattern = getattr(rule, "pattern", "")
     if pattern == "weekly_count":
@@ -191,6 +191,9 @@ def format_commitment(rule: Any) -> str:
     duration = getattr(rule, "duration_minutes", None)
     if duration:
         line += f" | {duration} min"
+    next_due = getattr(rule, "next_due", None)
+    if next_due is not None:
+        line += f" | next {next_due.isoformat()}"
     start = getattr(rule, "start_date", None)
     if start is not None:
         line += f" | from {start.isoformat()}"

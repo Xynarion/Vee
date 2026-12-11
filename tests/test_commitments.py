@@ -173,31 +173,36 @@ def test_a_commitment_type_cannot_change_and_ids_cannot_be_cleared() -> None:
 
 
 @needs_db
-def test_gym_three_times_a_week_makes_three_items_for_this_week_and_next_two() -> None:
+def test_gym_three_times_a_week_waits_for_sunday_then_makes_three() -> None:
     turn = make_founder()
     rule_id = make(turn, title="Hit the gym", type="task", pattern="weekly_count", times_per_week=3)
 
     rule = load_rule(rule_id)
     assert rule.status == "active"
     assert rule.start_date == date(2026, 12, 9)
-    # 14 days ahead from Wed 9 Dec reaches Wed 23 Dec: weeks 50, 51, 52 (Mon 21 Dec)
-    assert rule.generated_through == date(2026, 12, 23)
+    assert rule.next_due == date(2026, 12, 13)
+    assert build_occurrences(rule_id) == []
+
+    sunday = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
+    with open_db_session() as db:
+        generate_occurrences(db, db.get(RecurrenceRule, rule_id), now=sunday, message_id=turn.message_id)
 
     rows = build_occurrences(rule_id)
     keys = [row.occurrence_key for row in rows]
-    assert keys[:3] == ["2026-W50-1", "2026-W50-2", "2026-W50-3"]
-    assert len(keys) == 9
+    assert keys == ["2026-W50-1", "2026-W50-2", "2026-W50-3"]
     first = rows[0]
     assert first.title == "Hit the gym" and first.type == "task" and first.status == "todo"
     assert first.due_at.isoformat() == "2026-12-13T23:59:59+00:00"
     assert first.recurrence_rule_id == rule_id
+    assert load_rule(rule_id).next_due == date(2026, 12, 20)
 
 
 @needs_db
 def test_every_occurrence_has_its_own_created_history_from_the_rule() -> None:
     turn = make_founder()
-    rule_id = make(turn, title="Hit the gym", type="task", pattern="weekly_count", times_per_week=3)
+    rule_id = make(turn, title="Daily note", type="task", pattern="daily")
     rows = build_occurrences(rule_id)
+    assert [row.occurrence_key for row in rows] == ["2026-12-09"]
     with open_db_session() as db:
         for row in rows:
             history = db.scalars(select(ItemHistory).where(ItemHistory.item_id == row.id)).all()
@@ -213,11 +218,19 @@ def test_weekly_event_gets_start_and_end_on_the_chosen_days() -> None:
         turn, title="Weekly standup", type="event", pattern="weekly_days",
         weekdays=["mon", "thu"], start_time="11:00", duration_minutes=30,
     )
+    assert load_rule(rule_id).next_due == date(2026, 12, 10)
+    assert build_occurrences(rule_id) == []
+
+    thursday = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)
+    with open_db_session() as db:
+        generate_occurrences(db, db.get(RecurrenceRule, rule_id), now=thursday, message_id=turn.message_id)
+
     rows = build_occurrences(rule_id)
-    assert [row.occurrence_key for row in rows][:3] == ["2026-12-10", "2026-12-14", "2026-12-17"]
+    assert [row.occurrence_key for row in rows] == ["2026-12-10"]
     assert rows[0].start_at.isoformat() == "2026-12-10T11:00:00+00:00"
     assert rows[0].end_at.isoformat() == "2026-12-10T11:30:00+00:00"
     assert rows[0].due_at is None
+    assert load_rule(rule_id).next_due == date(2026, 12, 14)
 
 
 @needs_db
@@ -226,15 +239,22 @@ def test_commitment_with_an_end_date_stops_there_and_ends() -> None:
     rule_id = make(
         turn, title="Sprint review", type="task", pattern="daily", end_date="2026-12-11",
     )
-    keys = [row.occurrence_key for row in build_occurrences(rule_id)]
-    assert keys == ["2026-12-09", "2026-12-10", "2026-12-11"]
+    assert [row.occurrence_key for row in build_occurrences(rule_id)] == ["2026-12-09"]
     assert load_rule(rule_id).status == "active"
+    assert load_rule(rule_id).next_due == date(2026, 12, 10)
 
     later = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
     with open_db_session() as db:
         rule = db.get(RecurrenceRule, rule_id)
-        assert generate_occurrences(db, rule, now=later) == []
+        created = generate_occurrences(db, rule, now=later)
+        assert len(created) == 2  # Dec 10 and Dec 11
         assert rule.status == "ended"
+        assert rule.next_due is None
+    assert [row.occurrence_key for row in build_occurrences(rule_id)] == [
+        "2026-12-09",
+        "2026-12-10",
+        "2026-12-11",
+    ]
 
 
 @needs_db
@@ -245,7 +265,7 @@ def test_the_same_slot_cannot_exist_twice() -> None:
 
     with open_db_session() as db:
         rule = db.get(RecurrenceRule, rule_id)
-        rule.generated_through = None
+        rule.next_due = date(2026, 12, 9)
         assert generate_occurrences(db, rule, now=NOW) == []  # repeat run adds nothing
     assert len(build_occurrences(rule_id)) == len(rows)
 
@@ -291,31 +311,20 @@ def test_an_occurrence_needs_its_key() -> None:
 
 
 @needs_db
-def test_changing_the_days_cancels_upcoming_slots_that_no_longer_fit_and_adds_new_ones() -> None:
+def test_changing_the_days_cancels_today_when_it_no_longer_fits_and_sets_next_due() -> None:
     turn = make_founder()
     rule_id = make(
         turn, title="Review", type="task", pattern="weekly_days", weekdays=["mon", "wed"],
     )
     before = {row.occurrence_key: row for row in build_occurrences(rule_id)}
-    assert "2026-12-14" in before  # a Monday
+    assert list(before) == ["2026-12-09"]  # Wednesday today
+    assert load_rule(rule_id).next_due == date(2026, 12, 14)
 
     written = change(turn, rule_id, weekdays=["mon", "fri"])
-    assert written["occurrences_cancelled"] > 0
+    assert written["occurrences_cancelled"] == 1
     after = {row.occurrence_key: row for row in build_occurrences(rule_id)}
-
-    # Wednesday 9 Dec is today: it is not before today, and no longer fits.
     assert after["2026-12-09"].status == "cancelled"
-    assert after["2026-12-14"].status == "todo"  # Monday still fits
-    assert after["2026-12-11"].status == "todo"  # new Friday
-    assert after["2026-12-16"].status == "cancelled"  # later Wednesday
-
-    with open_db_session() as db:
-        history = db.scalars(
-            select(ItemHistory).where(ItemHistory.item_id == after["2026-12-16"].id)
-            .order_by(ItemHistory.created_at)
-        ).all()
-        assert [h.kind for h in history] == ["created", "cancelled"]
-        assert history[-1].message_id == turn.message_id
+    assert load_rule(rule_id).next_due == date(2026, 12, 11)
 
 
 @needs_db
@@ -326,18 +335,17 @@ def test_started_completed_and_past_occurrences_are_never_touched() -> None:
         start_date="2026-12-07",
     )
     rows = {row.occurrence_key: row for row in build_occurrences(rule_id)}
+    assert set(rows) == {"2026-12-07", "2026-12-08", "2026-12-09"}
     with open_db_session() as db:
-        db.get(Item, rows["2026-12-10"].id).status = "completed"
-        db.get(Item, rows["2026-12-11"].id).status = "in_progress"
+        db.get(Item, rows["2026-12-07"].id).status = "completed"
+        db.get(Item, rows["2026-12-08"].id).status = "in_progress"
 
     change(turn, rule_id, pattern="weekly_days", weekdays=["mon"])
     after = {row.occurrence_key: row for row in build_occurrences(rule_id)}
-    assert after["2026-12-07"].status == "todo"  # past: untouched
-    assert after["2026-12-08"].status == "todo"  # past: untouched
-    assert after["2026-12-10"].status == "completed"
-    assert after["2026-12-11"].status == "in_progress"
-    assert after["2026-12-12"].status == "cancelled"  # upcoming, unstarted, no longer fits
-    assert after["2026-12-14"].status == "todo"  # Monday
+    assert after["2026-12-07"].status == "completed"  # past: untouched
+    assert after["2026-12-08"].status == "in_progress"  # past: untouched
+    assert after["2026-12-09"].status == "cancelled"  # today no longer fits
+    assert load_rule(rule_id).next_due == date(2026, 12, 14)  # next Monday
 
 
 @needs_db
@@ -347,7 +355,11 @@ def test_changing_title_and_time_refreshes_upcoming_occurrences() -> None:
         turn, title="Standup", type="event", pattern="weekly_days",
         weekdays=["thu"], start_time="11:00", duration_minutes=30,
     )
-    change(turn, rule_id, title="Team standup", start_time="14:00")
+    thursday = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)
+    with open_db_session() as db:
+        generate_occurrences(db, db.get(RecurrenceRule, rule_id), now=thursday, message_id=turn.message_id)
+
+    change(turn, rule_id, now=thursday, title="Team standup", start_time="14:00")
     rows = build_occurrences(rule_id)
     assert rows[0].title == "Team standup"
     assert rows[0].start_at.isoformat() == "2026-12-10T14:00:00+00:00"
@@ -386,7 +398,8 @@ def test_pause_and_resume_do_not_backfill_the_gap() -> None:
     change(turn, rule_id, now=much_later, status="active")
     keys = [row.occurrence_key for row in build_occurrences(rule_id)]
     assert "2026-12-29" not in keys  # nothing is made for the paused gap before today
-    assert "2026-12-30" in keys and "2027-01-13" in keys
+    assert "2026-12-30" in keys
+    assert load_rule(rule_id).next_due == date(2026, 12, 31)
 
 
 def list_rules_for_plate_for(turn: Turn) -> list[str]:
@@ -399,13 +412,15 @@ def test_end_date_can_be_set_moved_and_cleared() -> None:
     turn = make_founder()
     rule_id = make(turn, title="Review", type="task", pattern="daily")
     change(turn, rule_id, end_date="2026-12-12")
-    keys = [row.occurrence_key for row in build_occurrences(rule_id) if row.status == "todo"]
-    assert keys == ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]
+    assert load_rule(rule_id).end_date == date(2026, 12, 12)
+    assert load_rule(rule_id).next_due == date(2026, 12, 10)
+    assert [row.occurrence_key for row in build_occurrences(rule_id) if row.status == "todo"] == [
+        "2026-12-09"
+    ]
 
     change(turn, rule_id, end_date=None)
     assert load_rule(rule_id).end_date is None
-    todo = [row.occurrence_key for row in build_occurrences(rule_id) if row.status == "todo"]
-    assert "2026-12-12" in todo
+    assert load_rule(rule_id).status == "active"
 
 
 @needs_db
@@ -432,12 +447,13 @@ def test_a_plan_with_a_commitment_writes_in_one_transaction() -> None:
     turn = make_founder()
     call = ManageCommitmentsCall(
         name="manage_commitments",
-        args=build_args(action="create", title="Hit the gym", type="task", pattern="weekly_count", times_per_week=3),
+        args=build_args(action="create", title="Hit the gym", type="task", pattern="daily"),
     )
     results = execute_plan([call], user_id=turn.user_id, message_id=turn.message_id)
     assert [r.ok for r in results] == [True]
     assert results[0].item_id.startswith("rec_")
-    assert results[0].changes["occurrences_created"] >= 3
+    assert results[0].changes["occurrences_created"] == 1
+    assert "next_due" in results[0].changes
 
 
 @needs_db
@@ -468,11 +484,11 @@ def test_the_plate_lists_commitments_and_links_occurrences() -> None:
     from memory.repository.state import assemble_interaction_state
 
     turn = make_founder()
-    rule_id = make(turn, title="Hit the gym", type="task", pattern="weekly_count", times_per_week=3)
+    rule_id = make(turn, title="Hit the gym", type="task", pattern="daily")
     state = assemble_interaction_state(turn, now=NOW)
     plate = state.prompt if hasattr(state, "prompt") else str(state)
     assert "Recurring commitments:" in plate
-    assert f"{rule_id} | task | active | Hit the gym | weekly_count 3 per week" in plate
+    assert f"{rule_id} | task | active | Hit the gym | daily | next 2026-12-10" in plate
     assert f"| from {rule_id}" in plate
 
 

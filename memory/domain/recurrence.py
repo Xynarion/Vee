@@ -109,25 +109,6 @@ def _is_within_range(rule: Any, day: date) -> bool:
     return rule.end_date is None or day <= rule.end_date
 
 
-def get_generation_window(
-    rule: Any,
-    today: date,
-    *,
-    horizon_days: int,
-    catchup_days: int,
-) -> Optional[Tuple[date, date]]:
-    """The dates still to fill in: after generated_through, within catch-up and the horizon."""
-    end = today + timedelta(days=horizon_days)
-    if rule.end_date is not None:
-        end = min(end, rule.end_date)
-    start = max(rule.start_date, today - timedelta(days=catchup_days))
-    if rule.generated_through is not None:
-        start = max(start, rule.generated_through + timedelta(days=1))
-    if start > end:
-        return None
-    return start, end
-
-
 def _get_week_due_day(rule: Any, monday: date) -> date:
     due = monday + timedelta(days=6)
     if rule.end_date is not None:
@@ -193,6 +174,50 @@ def find_slot_for_key(rule: Any, key: str, tz_name: str = DEFAULT_TIMEZONE) -> O
 
 def get_today_in(now: datetime, tz_name: str = DEFAULT_TIMEZONE) -> date:
     return now.astimezone(ZoneInfo(tz_name)).date()
+
+
+def find_first_due_on_or_after(rule: Any, day: date) -> Optional[date]:
+    """First occurrence day on or after `day` that still falls within the rule's range."""
+    start = max(day, rule.start_date)
+    if rule.end_date is not None and start > rule.end_date:
+        return None
+
+    if rule.pattern == "weekly_count":
+        monday = get_monday_of(start)
+        for _ in range(60):
+            if rule.end_date is not None and monday > rule.end_date:
+                return None
+            due_day = _get_week_due_day(rule, monday)
+            if (
+                due_day >= start
+                and due_day >= rule.start_date
+                and (rule.end_date is None or due_day <= rule.end_date)
+            ):
+                return due_day
+            monday += timedelta(days=7)
+        return None
+
+    limit = rule.end_date or (start + timedelta(days=400))
+    cursor = start
+    while cursor <= limit:
+        if _is_within_range(rule, cursor) and _is_dated_hit(rule, cursor):
+            return cursor
+        cursor += timedelta(days=1)
+    return None
+
+
+def find_next_due_after(rule: Any, day: date) -> Optional[date]:
+    """First occurrence day strictly after `day`."""
+    return find_first_due_on_or_after(rule, day + timedelta(days=1))
+
+
+def list_slots_for_due_day(rule: Any, due_day: date, tz_name: str = DEFAULT_TIMEZONE) -> List[Slot]:
+    """Every slot owed on this due day (one for dated patterns; N for weekly_count)."""
+    return [
+        slot
+        for slot in list_slots_in_window(rule, due_day, due_day, tz_name)
+        if slot.day == due_day
+    ]
 
 
 def describe_rule(rule: Any) -> str:

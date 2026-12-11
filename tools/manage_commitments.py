@@ -24,6 +24,7 @@ from constants import (
 from memory.db import create_id
 from memory.models import RecurrenceRule
 from memory.repository.recurrence import (
+    ensure_next_due,
     find_owned_rule,
     generate_occurrences,
     reconcile_future_occurrences,
@@ -284,15 +285,18 @@ def _create(
     )
     db.add(rule)
     db.flush()
+    ensure_next_due(rule, from_day=start_date)
     created = generate_occurrences(db, rule, now=now, message_id=message_id)
     written = {
         "title": rule.title,
         "type": rule.item_type,
         "pattern": rule.pattern,
         "start_date": start_date.isoformat(),
-        "status": "active",
+        "status": rule.status,
         "occurrences_created": len(created),
     }
+    if rule.next_due is not None:
+        written["next_due"] = rule.next_due.isoformat()
     for name in ("times_per_week", "weekdays", "month_day", "start_time", "duration_minutes",
                  "end_date", "work_mode", "description"):
         value = getattr(rule, name)

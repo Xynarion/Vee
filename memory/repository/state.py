@@ -75,6 +75,7 @@ def _build_rule_snapshot(rule: RecurrenceRule) -> RuleSnapshot:
         duration_minutes=rule.duration_minutes,
         start_date=rule.start_date,
         end_date=rule.end_date,
+        next_due=rule.next_due,
     )
 
 

@@ -1,4 +1,4 @@
-"""Clerk job: fill in the occurrences every active recurrence rule owes."""
+"""Clerk job: create an occurrence when each active rule's next_due is due."""
 
 from __future__ import annotations
 

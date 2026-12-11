@@ -1,4 +1,8 @@
-"""The Clerk keeps recurring commitments filled in, without duplicates, across restarts."""
+"""The Clerk creates occurrences when next_due is due, without duplicates, across restarts.
+
+Time-travel in these tests calls `generate_for_rule` (one rule) — never `run_once` with a
+far-future clock, which would advance every active commitment in the shared database.
+"""
 
 from __future__ import annotations
 
@@ -75,6 +79,21 @@ def build_rule_row(rule_id: str) -> RecurrenceRule:
     return rule
 
 
+def advance_rule(rule_id: str, now: datetime) -> tuple[int, bool]:
+    """Create owed occurrences for one rule only (safe on a shared database)."""
+    return clerk_occurrences.generate_for_rule(rule_id, now)
+
+
+def run_once_scoped(monkeypatch: pytest.MonkeyPatch, rule_ids: list[str], now: datetime):
+    """Full Clerk pass, but only the given rules — keeps other commitments untouched."""
+    monkeypatch.setattr(
+        clerk_occurrences,
+        "list_active_rule_ids",
+        lambda db: list(rule_ids),
+    )
+    return run_once(now, sweep=disable_sweep)
+
+
 def test_the_clerk_wakes_every_ten_minutes_by_default(monkeypatch) -> None:
     from settings import read_clerk_interval_minutes
 
@@ -86,72 +105,86 @@ def test_the_clerk_wakes_every_ten_minutes_by_default(monkeypatch) -> None:
 def test_a_second_pass_changes_nothing() -> None:
     rule_id = make_rule(pattern="daily")
     before = collect_keys(rule_id)
-    first = run_once(NOW, sweep=disable_sweep)
-    second = run_once(NOW, sweep=disable_sweep)
-    assert first.ran and second.ran
+    first = advance_rule(rule_id, NOW)
+    second = advance_rule(rule_id, NOW)
+    assert first == (0, False) and second == (0, False)
     assert collect_keys(rule_id) == before
     assert len(before) == len(set(before))
 
 
 @needs_db
-def test_the_window_moves_forward_as_days_pass_without_duplicates() -> None:
+def test_create_on_due_makes_one_day_at_a_time() -> None:
     rule_id = make_rule(pattern="daily")
-    assert build_rule_row(rule_id).generated_through == date(2026, 12, 23)
+    assert collect_keys(rule_id) == ["2026-12-09"]
+    assert build_rule_row(rule_id).next_due == date(2026, 12, 10)
 
-    for day in range(1, 6):
-        run_once(NOW + timedelta(days=day), sweep=disable_sweep)
+    advance_rule(rule_id, NOW + timedelta(days=1))
+    assert collect_keys(rule_id) == ["2026-12-09", "2026-12-10"]
+    assert build_rule_row(rule_id).next_due == date(2026, 12, 11)
+
+    for day in range(2, 6):
+        advance_rule(rule_id, NOW + timedelta(days=day))
     got = collect_keys(rule_id)
-    assert got[0] == "2026-12-09" and got[-1] == "2026-12-28"  # always 14 days ahead
-    assert len(got) == len(set(got)) == 20
-    assert build_rule_row(rule_id).generated_through == date(2026, 12, 28)
+    assert got[0] == "2026-12-09" and got[-1] == "2026-12-14"
+    assert len(got) == len(set(got)) == 6
+    assert build_rule_row(rule_id).next_due == date(2026, 12, 15)
 
 
 @needs_db
-def test_the_clerk_keeps_fourteen_days_filled_for_a_weekly_count() -> None:
+def test_weekly_count_creates_when_that_weeks_sunday_is_due() -> None:
     rule_id = make_rule(pattern="weekly_count", times_per_week=3)
-    run_once(NOW + timedelta(days=5), sweep=disable_sweep)  # Monday 14 Dec
+    assert collect_keys(rule_id) == []
+    assert build_rule_row(rule_id).next_due == date(2026, 12, 13)
+
+    advance_rule(rule_id, NOW + timedelta(days=4))  # Sunday 13 Dec
     got = collect_keys(rule_id)
-    assert got == sorted(set(got))
-    assert all(f"2026-W{week}-{n}" in got for week in (50, 51, 52, 53) for n in (1, 2, 3))
+    assert got == ["2026-W50-1", "2026-W50-2", "2026-W50-3"]
+    assert build_rule_row(rule_id).next_due == date(2026, 12, 20)
 
 
 @needs_db
-def test_a_lost_progress_marker_cannot_create_duplicates() -> None:
-    """Restart safety: even if generated_through is forgotten, the database refuses repeats."""
+def test_a_lost_next_due_cannot_create_duplicates() -> None:
+    """Restart safety: even if next_due is rewound, the database refuses repeats."""
     rule_id = make_rule(pattern="daily")
     before = collect_keys(rule_id)
     with open_db_session() as db:
-        db.get(RecurrenceRule, rule_id).generated_through = None
-    run_once(NOW, sweep=disable_sweep)
+        db.get(RecurrenceRule, rule_id).next_due = date(2026, 12, 9)
+    advance_rule(rule_id, NOW)
     assert collect_keys(rule_id) == before
 
 
 @needs_db
-def test_a_long_outage_catches_up_only_a_month() -> None:
+def test_a_long_outage_catches_up_only_within_catchup_days() -> None:
     rule_id = make_rule(pattern="daily")
     much_later = NOW + timedelta(days=90)
-    run_once(much_later, sweep=disable_sweep)
+    # One rule only — must not advance every commitment in the shared DB.
+    advance_rule(rule_id, much_later)
     got = collect_keys(rule_id)
-    assert "2026-12-09" in got  # the first batch stays
-    gap = [k for k in got if "2026-12-24" <= k < "2027-02-06"]
-    assert gap == []  # nothing before today minus 31 days that was not already there
-    assert got[-1] == (much_later.date() + timedelta(days=14)).isoformat()
-    assert len(got) == len(set(got))
+    assert "2026-12-09" in got  # the first day stays
+    gap = [k for k in got if "2026-12-10" <= k < (much_later.date() - timedelta(days=31)).isoformat()]
+    assert gap == []
+    assert got[-1] == much_later.date().isoformat()
+    assert build_rule_row(rule_id).next_due == much_later.date() + timedelta(days=1)
     recent = [k for k in got if k >= (much_later.date() - timedelta(days=31)).isoformat()]
-    assert len(recent) == 31 + 14 + 1
+    assert len(recent) == 32  # today-31 through today inclusive
 
 
 @needs_db
 def test_nothing_is_made_after_the_end_date_and_the_rule_ends_once() -> None:
     rule_id = make_rule(pattern="daily", end_date="2026-12-12")
-    assert collect_keys(rule_id) == ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]
-
-    run_once(NOW + timedelta(days=2), sweep=disable_sweep)  # 11 Dec: end date not yet past
+    assert collect_keys(rule_id) == ["2026-12-09"]
     assert build_rule_row(rule_id).status == "active"
 
-    run_once(NOW + timedelta(days=4), sweep=disable_sweep)  # 13 Dec
+    advance_rule(rule_id, NOW + timedelta(days=2))  # 11 Dec
+    assert collect_keys(rule_id) == ["2026-12-09", "2026-12-10", "2026-12-11"]
+    assert build_rule_row(rule_id).status == "active"
+
+    advance_rule(rule_id, NOW + timedelta(days=3))  # 12 Dec — last day
+    assert collect_keys(rule_id) == ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]
     assert build_rule_row(rule_id).status == "ended"
-    run_once(NOW + timedelta(days=30), sweep=disable_sweep)
+    assert build_rule_row(rule_id).next_due is None
+
+    advance_rule(rule_id, NOW + timedelta(days=30))
     assert collect_keys(rule_id) == ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]
     assert build_rule_row(rule_id).status == "ended"
 
@@ -163,17 +196,17 @@ def test_paused_and_ended_rules_are_left_alone() -> None:
     with open_db_session() as db:
         db.get(RecurrenceRule, paused).status = "paused"
     before = collect_keys(paused)
-    run_once(NOW + timedelta(days=10), sweep=disable_sweep)
+    advance_rule(paused, NOW + timedelta(days=10))
     assert collect_keys(paused) == before
 
 
 @needs_db
 def test_each_occurrence_is_its_own_item_with_its_own_history() -> None:
     rule_id = make_rule(pattern="daily")
-    run_once(NOW + timedelta(days=1), sweep=disable_sweep)
+    advance_rule(rule_id, NOW + timedelta(days=1))
     with open_db_session() as db:
         items = db.scalars(select(Item).where(Item.recurrence_rule_id == rule_id)).all()
-        assert len({item.id for item in items}) == len(items)
+        assert len({item.id for item in items}) == len(items) == 2
         with_history = db.scalar(
             select(func.count(func.distinct(ItemHistory.item_id))).where(
                 ItemHistory.item_id.in_([item.id for item in items]),
@@ -181,11 +214,10 @@ def test_each_occurrence_is_its_own_item_with_its_own_history() -> None:
             )
         )
         assert with_history == len(items)
-        # items made by the Clerk (no message) have no message on their history
         clerk_made = db.scalars(
             select(ItemHistory)
             .join(Item, Item.id == ItemHistory.item_id)
-            .where(Item.recurrence_rule_id == rule_id, Item.occurrence_key == "2026-12-24")
+            .where(Item.recurrence_rule_id == rule_id, Item.occurrence_key == "2026-12-10")
         ).all()
         assert len(clerk_made) == 1 and clerk_made[0].message_id is None
 
@@ -202,41 +234,43 @@ def test_one_broken_rule_does_not_stop_the_others(monkeypatch) -> None:
         return real(db, rule, **kwargs)
 
     monkeypatch.setattr(clerk_occurrences, "generate_occurrences", make_flaky)
-    report = run_once(NOW + timedelta(days=1), sweep=disable_sweep)
+    report = run_once_scoped(monkeypatch, [broken, fine], NOW + timedelta(days=1))
     assert broken in report.occurrences.failed_rules
-    assert "2026-12-24" in collect_keys(fine)
-    assert "2026-12-24" not in collect_keys(broken)
-    assert build_rule_row(broken).generated_through == date(2026, 12, 23)  # rolled back, retried later
+    assert "2026-12-10" in collect_keys(fine)
+    assert "2026-12-10" not in collect_keys(broken)
+    assert build_rule_row(broken).next_due == date(2026, 12, 10)  # rolled back, retried later
 
 
 @needs_db
-def test_only_one_clerk_runs_at_a_time() -> None:
+def test_only_one_clerk_runs_at_a_time(monkeypatch) -> None:
     rule_id = make_rule(pattern="daily")
     before = collect_keys(rule_id)
     with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as other:
         assert other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": CLERK_LOCK_KEY}).scalar()
         try:
-            skipped = run_once(NOW + timedelta(days=3), sweep=disable_sweep)
+            skipped = run_once_scoped(monkeypatch, [rule_id], NOW + timedelta(days=3))
         finally:
             other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": CLERK_LOCK_KEY})
     assert skipped.ran is False
     assert collect_keys(rule_id) == before
-    assert run_once(NOW + timedelta(days=3), sweep=disable_sweep).ran is True
+    assert run_once_scoped(monkeypatch, [rule_id], NOW + timedelta(days=3)).ran is True
 
 
 @needs_db
-def test_the_lock_is_released_after_a_pass() -> None:
-    run_once(NOW, sweep=disable_sweep)
+def test_the_lock_is_released_after_a_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Empty rule set: exercise the lock path without touching shared commitments.
+    run_once_scoped(monkeypatch, [], NOW)
     with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as other:
         assert other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": CLERK_LOCK_KEY}).scalar()
         other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": CLERK_LOCK_KEY})
 
 
 @needs_db
-def test_a_failing_cleanup_does_not_fail_the_pass() -> None:
+def test_a_failing_cleanup_does_not_fail_the_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     def explode(_now: datetime) -> int:
         raise RuntimeError("cleanup broke")
 
+    monkeypatch.setattr(clerk_occurrences, "list_active_rule_ids", lambda db: [])
     report = run_once(NOW, sweep=explode)
     assert report.ran and report.traces_deleted == 0
 

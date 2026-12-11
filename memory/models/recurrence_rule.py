@@ -78,7 +78,9 @@ class RecurrenceRule(Base):
         default="active",
     )
 
-    # Last date the Clerk has filled in. Lets it resume after a restart.
+    # Next calendar day an occurrence is owed. Clerk creates then, then advances.
+    next_due = Column(Date, nullable=True)
+    # Legacy horizon marker; unused by create-on-due. Kept for migration compatibility.
     generated_through = Column(Date, nullable=True)
 
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

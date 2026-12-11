@@ -6,12 +6,14 @@ from datetime import date, time
 from types import SimpleNamespace
 
 from memory.domain.recurrence import (
-    get_generation_window,
+    find_first_due_on_or_after,
+    find_next_due_after,
     get_key_day,
     get_monday_of,
     parse_key,
     check_slot_fits,
     find_slot_for_key,
+    list_slots_for_due_day,
     list_slots_in_window,
 )
 
@@ -29,7 +31,7 @@ def build_rule(**overrides):
         duration_minutes=None,
         start_date=date(2026, 12, 1),
         end_date=None,
-        generated_through=None,
+        next_due=None,
     )
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -117,51 +119,44 @@ def test_nothing_is_owed_before_the_start_date() -> None:
     assert collect_keys(slots) == ["2026-12-10", "2026-12-11"]
 
 
-def test_window_runs_from_after_generated_through_to_the_horizon() -> None:
-    window = get_generation_window(
-        build_rule(generated_through=date(2026, 12, 10)),
-        date(2026, 12, 8),
-        horizon_days=14,
-        catchup_days=31,
+def test_first_due_on_or_after_for_daily() -> None:
+    rule = build_rule(start_date=date(2026, 12, 1))
+    assert find_first_due_on_or_after(rule, date(2026, 12, 8)) == date(2026, 12, 8)
+    assert find_next_due_after(rule, date(2026, 12, 8)) == date(2026, 12, 9)
+
+
+def test_first_due_respects_weekly_days_and_end_date() -> None:
+    rule = build_rule(
+        pattern="weekly_days",
+        weekdays=["mon", "thu"],
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 10),
     )
-    assert window == (date(2026, 12, 11), date(2026, 12, 22))
+    assert find_first_due_on_or_after(rule, date(2026, 12, 8)) == date(2026, 12, 10)
+    assert find_next_due_after(rule, date(2026, 12, 10)) is None
 
 
-def test_window_is_empty_when_already_filled_in() -> None:
-    window = get_generation_window(
-        build_rule(generated_through=date(2026, 12, 22)),
-        date(2026, 12, 8),
-        horizon_days=14,
-        catchup_days=31,
-    )
-    assert window is None
+def test_weekly_count_first_due_is_that_weeks_sunday() -> None:
+    rule = build_rule(pattern="weekly_count", times_per_week=3, start_date=date(2026, 12, 9))
+    assert find_first_due_on_or_after(rule, date(2026, 12, 9)) == date(2026, 12, 13)
+    assert find_next_due_after(rule, date(2026, 12, 13)) == date(2026, 12, 20)
 
 
-def test_catch_up_never_reaches_back_further_than_the_limit() -> None:
-    window = get_generation_window(
-        build_rule(start_date=date(2026, 1, 1), generated_through=date(2026, 6, 1)),
-        date(2026, 12, 8),
-        horizon_days=14,
-        catchup_days=31,
-    )
-    assert window == (date(2026, 11, 7), date(2026, 12, 22))
+def test_slots_for_due_day_are_create_on_due_sized() -> None:
+    daily = build_rule()
+    assert collect_keys(list_slots_for_due_day(daily, date(2026, 12, 9), TZ)) == ["2026-12-09"]
+    gym = build_rule(pattern="weekly_count", times_per_week=3)
+    assert collect_keys(list_slots_for_due_day(gym, date(2026, 12, 13), TZ)) == [
+        "2026-W50-1",
+        "2026-W50-2",
+        "2026-W50-3",
+    ]
 
 
-def test_window_stops_at_the_end_date() -> None:
-    window = get_generation_window(
-        build_rule(end_date=date(2026, 12, 12)),
-        date(2026, 12, 8),
-        horizon_days=14,
-        catchup_days=31,
-    )
-    assert window == (date(2026, 12, 1), date(2026, 12, 12))
-
-
-def test_a_rule_that_starts_far_ahead_has_no_window_yet() -> None:
-    window = get_generation_window(
-        build_rule(start_date=date(2027, 3, 1)), date(2026, 12, 8), horizon_days=14, catchup_days=31
-    )
-    assert window is None
+def test_a_rule_that_starts_far_ahead_has_no_due_yet() -> None:
+    rule = build_rule(start_date=date(2027, 3, 1))
+    assert find_first_due_on_or_after(rule, date(2026, 12, 8)) == date(2027, 3, 1)
+    # Relative to "today" before start, callers still set next_due to start; Clerk waits.
 
 
 def test_keys_round_trip() -> None:

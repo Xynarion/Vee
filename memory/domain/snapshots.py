@@ -71,6 +71,7 @@ class RuleSnapshot:
     duration_minutes: Optional[int] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
+    next_due: Optional[date] = None
 
 
 @dataclass(frozen=True)

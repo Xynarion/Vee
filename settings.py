@@ -48,12 +48,12 @@ def read_clerk_interval_minutes() -> int:
 
 
 def get_recurrence_horizon_days() -> int:
-    """How far ahead the Clerk fills in occurrences."""
+    """Deprecated: create-on-due no longer prefills a horizon. Kept for env compatibility."""
     return _read_int("RECURRENCE_HORIZON_DAYS", 14)
 
 
 def get_recurrence_catchup_days() -> int:
-    """How far back a catch-up pass may reach after a long outage."""
+    """How far back create-on-due may mint missed days after an outage."""
     return _read_int("RECURRENCE_CATCHUP_DAYS", 31)
 
 
