@@ -23,3 +23,9 @@ docs/thinking-loop.md
 docs/tools.md
 docs/voice.md
 .cursor/
+
+# Local demo seed (not part of the product)
+scripts/seed_founder_progress.py
+
+# Editor / refactor local state
+.ropeproject/

@@ -4,128 +4,276 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="robots" content="noindex"/>
-<title>My Company — Inspector</title>
+<title>Company</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root {
-    --bg: var(--tg-theme-bg-color, #ffffff);
-    --surface: var(--tg-theme-secondary-bg-color, #f3f4f6);
-    --text: var(--tg-theme-text-color, #111827);
-    --muted: var(--tg-theme-hint-color, #6b7280);
-    --accent: var(--tg-theme-link-color, #2563eb);
-    --line: rgba(127, 127, 127, .2);
-    --danger: #dc2626;
+    --bg: var(--tg-theme-bg-color, #f7f5f1);
+    --surface: var(--tg-theme-secondary-bg-color, #ebe7e0);
+    --text: var(--tg-theme-text-color, #1c1917);
+    --muted: var(--tg-theme-hint-color, #78716c);
+    --accent: var(--tg-theme-button-color, #1c1917);
+    --accent-text: var(--tg-theme-button-text-color, #fafaf9);
+    --line: color-mix(in srgb, var(--text) 12%, transparent);
+    --amber: #b45309;
+    --danger: #b91c1c;
+    --display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+    --sans: "Manrope", "Avenir Next", "Segoe UI", sans-serif;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --dur: 480ms;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: var(--tg-theme-bg-color, #111111);
-      --surface: var(--tg-theme-secondary-bg-color, #1b1b1d);
-      --text: var(--tg-theme-text-color, #f2f2f2);
-      --muted: var(--tg-theme-hint-color, #9a9a9e);
-      --accent: var(--tg-theme-link-color, #60a5fa);
+      --bg: var(--tg-theme-bg-color, #141210);
+      --surface: var(--tg-theme-secondary-bg-color, #1e1b18);
+      --text: var(--tg-theme-text-color, #f5f0e8);
+      --muted: var(--tg-theme-hint-color, #a8a29e);
+      --accent: var(--tg-theme-button-color, #f5f0e8);
+      --accent-text: var(--tg-theme-button-text-color, #1c1917);
+      --amber: #fbbf24;
+      --danger: #f87171;
     }
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    -webkit-text-size-adjust: 100%; }
+  html, body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 var(--sans);
+    -webkit-text-size-adjust: 100%;
+  }
   button { font: inherit; color: inherit; }
   .app { max-width: 640px; margin: 0 auto; min-height: 100vh; }
 
   header {
-    position: sticky; top: 0; z-index: 2; background: var(--bg);
+    position: sticky; top: 0; z-index: 2;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     display: flex; align-items: center; gap: 6px;
     padding: calc(10px + env(safe-area-inset-top)) 10px 10px;
+    border-bottom: 1px solid transparent;
+    transition: border-color 200ms ease;
   }
+  header.scrolled { border-bottom-color: var(--line); }
   .icon {
-    flex: none; width: 40px; height: 40px; display: grid; place-items: center;
+    flex: none; width: 44px; height: 44px; display: grid; place-items: center;
     border: 0; background: none; border-radius: 50%; cursor: pointer; color: var(--text);
+    transition: background 160ms ease, transform 160ms var(--ease-out);
   }
-  .icon:active { background: var(--line); }
+  .icon:active { background: var(--line); transform: scale(0.94); }
   .icon[hidden] { display: none; }
   .icon svg { width: 20px; height: 20px; }
   .icon.spin svg { animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .heading { flex: 1; min-width: 0; padding-left: 6px; }
-  .heading h1 { margin: 0; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .heading p { margin: 1px 0 0; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  main { padding: 6px 16px calc(32px + env(safe-area-inset-bottom)); }
+  .heading h1 {
+    margin: 0; font-family: var(--display); font-size: 22px; font-weight: 600;
+    letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .heading p { margin: 2px 0 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  main { padding: 4px 16px calc(36px + env(safe-area-inset-bottom)); }
 
-  /* list */
-  .list { list-style: none; margin: 0; padding: 0; border-radius: 14px; overflow: hidden; background: var(--surface); }
-  .list > li { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+  /* Entrance: pulse first, then lists — teaches where to look */
+  .enter {
+    opacity: 0; transform: translateY(10px);
+    animation: rise-in var(--dur) var(--ease-out) forwards;
+  }
+  .enter-delay-1 { animation-delay: 60ms; }
+  .enter-delay-2 { animation-delay: 140ms; }
+  .enter-delay-3 { animation-delay: 220ms; }
+  @keyframes rise-in {
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .pulse {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    margin: 8px 0 22px; padding: 18px 12px; border-radius: 18px; background: var(--surface);
+  }
+  .pulse-cell { text-align: center; min-width: 0; }
+  .pulse-cell strong {
+    display: block; font-family: var(--display); font-variant-numeric: tabular-nums;
+    font-size: clamp(32px, 9vw, 42px); font-weight: 700; line-height: 1; letter-spacing: -0.03em;
+  }
+  .pulse-cell span { display: block; margin-top: 8px; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0.02em; }
+  .pulse-cell.attention strong { color: var(--amber); }
+  .pulse-cell.attention .mark-dot {
+    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--amber); margin-right: 5px; vertical-align: 1px;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 45%, transparent);
+    animation: attention-breathe 2.4s var(--ease-out) infinite;
+  }
+  @keyframes attention-breathe {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 40%, transparent); }
+    50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--amber) 0%, transparent); }
+  }
+
+  /* Pulse + both lists on one glance. Each list is capped so growth doesn't push the other off-screen. */
+  .glance-body { display: flex; flex-direction: column; gap: 16px; }
+  .section { margin: 0; display: flex; flex-direction: column; min-height: 0; }
+  .section-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    margin: 0 0 8px; padding: 0 2px; flex: none;
+  }
+  .section-head h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
+  .section-head p { margin: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .list {
+    list-style: none; margin: 0; padding: 0; border-radius: 16px; overflow: hidden;
+    background: var(--surface); max-height: 220px; overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
   .list > li + li { border-top: 1px solid var(--line); }
   .row {
-    display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center;
+    display: grid; grid-template-columns: 1.25em 1fr auto; gap: 10px; align-items: start;
     width: 100%; padding: 12px 14px; border: 0; background: none;
-    text-align: left; cursor: pointer; min-height: 60px;
+    text-align: left; cursor: pointer; min-height: 56px;
+    transition: background 140ms ease;
   }
   .row:active { background: var(--line); }
-  .symbol { font-size: 22px; line-height: 1; text-align: center; }
-  .title { font-weight: 500; overflow-wrap: anywhere; }
-  .meta { font-size: 13px; color: var(--muted); }
-  .chevron { color: var(--muted); font-size: 20px; }
-  .done .title { color: var(--muted); text-decoration: line-through; }
-  .list-foot { text-align: center; color: var(--muted); font-size: 13px; padding: 16px 0 4px; }
-  .list-foot button { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 6px; }
+  .row:active .chevron { transform: translateX(2px); }
+  /* docs/symbols.md — alignment (• ○ –) on open; reflection (×) on done. Never combine. */
+  .symbol {
+    display: block; width: 1.25em; margin-top: 1px;
+    font-size: 16px; font-weight: 600; line-height: 1.35;
+    text-align: center; color: var(--text);
+    font-variant-emoji: text;
+  }
+  .symbol.blocked { color: var(--amber); }
+  .symbol.done { color: var(--muted); }
+  .title {
+    font-weight: 600; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .chevron {
+    color: var(--muted); font-size: 20px; line-height: 1.35;
+    transition: transform 160ms var(--ease-out);
+  }
+  .done .title { color: var(--muted); }
+  .list-foot {
+    text-align: center; padding: 4px 0 0; flex: none;
+  }
+  .list-foot button {
+    border: 0; background: none; color: var(--text); font-weight: 600;
+    cursor: pointer; padding: 10px 12px; min-height: 44px; font-size: 13px;
+  }
+  .glance-nav {
+    margin: 8px 0 0; text-align: center;
+  }
+  .glance-nav button {
+    border: 0; background: none; color: var(--text); font-weight: 600;
+    cursor: pointer; padding: 12px 14px; min-height: 44px; font-size: 14px;
+  }
+  .glance-nav button span { color: var(--muted); font-weight: 500; }
+  .commitment-row {
+    display: grid; grid-template-columns: 1.25em 1fr; gap: 10px; align-items: start;
+    padding: 12px 14px;
+  }
+  .commitment-row + .commitment-row { border-top: 1px solid var(--line); }
+  .commitment-row.paused .title { color: var(--muted); }
+  .empty-block {
+    min-height: 72px; display: grid; place-items: center; padding: 16px 14px;
+    border-radius: 16px; background: var(--surface); color: var(--muted); font-size: 14px; text-align: center;
+  }
 
-  /* states */
-  .state { text-align: center; padding: 56px 24px; color: var(--muted); }
-  .state strong { display: block; color: var(--text); font-size: 17px; margin-bottom: 6px; }
+  .state { text-align: center; padding: 64px 24px; color: var(--muted); }
+  .state.enter { animation-delay: 0ms; }
+  .state strong { display: block; color: var(--text); font-family: var(--display); font-size: 22px; margin-bottom: 8px; }
   .state button {
-    margin-top: 16px; border: 1px solid var(--line); background: var(--surface);
-    padding: 10px 18px; border-radius: 10px; cursor: pointer;
+    margin-top: 18px; border: 0; background: var(--accent); color: var(--accent-text);
+    padding: 12px 20px; border-radius: 12px; cursor: pointer; font-weight: 600; min-height: 44px;
+    transition: transform 160ms var(--ease-out), opacity 160ms ease;
   }
+  .state button:active { transform: scale(0.97); opacity: 0.9; }
   .state.error strong { color: var(--danger); }
-  .login { display: flex; gap: 8px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
-  .login input {
-    flex: 1 1 220px; max-width: 320px; min-width: 0; padding: 10px 12px; font-size: 16px;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text);
-  }
-  .login button { margin-top: 0; }
-  .skeleton { height: 14px; border-radius: 6px; background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
+  .skeleton { height: 14px; border-radius: 6px; background: var(--line); animation: pulse-fade 1.2s ease-in-out infinite; }
   .skeleton.short { width: 40%; margin-top: 8px; height: 11px; }
   .skeleton-row { padding: 16px 14px; }
-  @keyframes pulse { 50% { opacity: .45; } }
+  @keyframes pulse-fade { 50% { opacity: .45; } }
 
-  /* details */
-  .detail h2 { margin: 10px 0 2px; font-size: 26px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
-  .item-id { color: var(--muted); font-size: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; margin: 22px 0 0; }
-  .facts div { min-width: 0; }
-  .facts dt { color: var(--muted); font-size: 14px; }
-  .facts dd { margin: 2px 0 0; font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
-  .facts dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 400; }
-  .description { margin: 18px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .rule { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
-  .detail h3 { margin: 0 0 14px; font-size: 18px; font-weight: 600; }
+  .detail {
+    opacity: 0; transform: translateX(12px);
+    animation: detail-in var(--dur) var(--ease-out) forwards;
+  }
+  @keyframes detail-in {
+    to { opacity: 1; transform: translateX(0); }
+  }
+  .detail-lead { margin: 4px 0 0; }
+  .field-list {
+    list-style: none; margin: 0; padding: 0;
+    border-radius: 16px; overflow: hidden; background: var(--surface);
+  }
+  .field-list li {
+    display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: baseline;
+    padding: 12px 14px;
+  }
+  .field-list li + li { border-top: 1px solid var(--line); }
+  .field-list .label { font-size: 13px; color: var(--muted); }
+  .field-list .value { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .parent-link {
+    display: inline-block; margin: 16px 0 0; border: 0; background: none;
+    padding: 0; color: var(--text); font: inherit; font-size: 14px; font-weight: 600;
+    cursor: pointer; text-align: left; min-height: 44px;
+  }
+  .parent-link span { color: var(--muted); font-weight: 500; }
+  .description {
+    margin: 18px 0 0; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-size: 15px; line-height: 1.5;
+  }
+  .detail-block { margin: 28px 0 0; }
+  .detail-block h3 { margin: 0 0 10px; font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
+  .detail-block .list { max-height: none; }
 
   .timeline { list-style: none; margin: 0; padding: 0; }
-  .operation { position: relative; padding: 0 0 20px 32px; }
+  .operation { position: relative; padding: 0 0 16px 28px; }
   .operation:last-child { padding-bottom: 0; }
   .operation::before {
-    content: ""; position: absolute; left: 3px; top: 7px; width: 9px; height: 9px;
+    content: ""; position: absolute; left: 3px; top: 7px; width: 8px; height: 8px;
     border: 2px solid var(--text); border-radius: 50%; background: var(--bg);
   }
   .operation:not(:last-child)::after {
-    content: ""; position: absolute; left: 8px; top: 24px; bottom: 6px; width: 2px; background: var(--line);
+    content: ""; position: absolute; left: 7px; top: 22px; bottom: 4px; width: 2px; background: var(--line);
   }
-  .operation-kind { font-size: 17px; font-weight: 500; }
-  .operation-when { color: var(--muted); font-size: 14px; margin-top: 2px; }
-  .operation-change { margin-top: 4px; overflow-wrap: anywhere; }
-  .operation-change span { color: var(--muted); }
-  .empty-line { color: var(--muted); }
+  .operation-kind { font-size: 15px; font-weight: 600; }
+  .operation-when { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .empty-line { color: var(--muted); font-size: 14px; }
 
-  details.source { border-radius: 14px; }
-  details.source summary {
+  details.provenance { margin: 32px 0 0; border-radius: 14px; }
+  details.provenance summary {
     list-style: none; display: flex; justify-content: space-between; align-items: center;
-    padding: 10px 0; cursor: pointer; font-size: 17px;
+    padding: 4px 0; cursor: pointer; font-size: 14px; font-weight: 600;
+    color: var(--muted); min-height: 44px;
   }
-  details.source summary::-webkit-details-marker { display: none; }
-  details.source summary svg { width: 20px; height: 20px; color: var(--muted); transition: transform .15s; }
-  details.source[open] summary svg { transform: rotate(180deg); }
+  details.provenance summary::-webkit-details-marker { display: none; }
+  details.provenance summary svg {
+    width: 18px; height: 18px; color: var(--muted);
+    transition: transform 200ms var(--ease-out);
+  }
+  details.provenance[open] summary { color: var(--text); }
+  details.provenance[open] summary svg { transform: rotate(180deg); }
+  .provenance-body { padding: 4px 0 8px; }
+  .provenance-body h4 {
+    margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted);
+    letter-spacing: 0.02em; text-transform: uppercase;
+  }
+  .provenance-body h4:first-child { margin-top: 4px; }
   .bubble { background: var(--surface); border-radius: 12px; padding: 12px 14px; margin-top: 8px; }
   .bubble p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .stamps { color: var(--muted); font-size: 13px; margin-top: 24px; }
+  .stamps { color: var(--muted); font-size: 12px; margin-top: 18px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .enter, .detail, .icon.spin svg, .skeleton,
+    .pulse-cell.attention .mark-dot {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    .icon, .row, .chevron, .state button, header {
+      transition: none !important;
+    }
+  }
 </style>
 </head>
 <body>
@@ -135,8 +283,8 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
     </button>
     <div class="heading">
-      <h1 id="heading">My Company</h1>
-      <p id="subheading">Vee Inspector · Read only</p>
+      <h1 id="heading">Company</h1>
+      <p id="subheading">here's your company's work state.</p>
     </div>
     <button class="icon" id="refresh" type="button" aria-label="Refresh">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg>
@@ -146,13 +294,7 @@
 </div>
 <script>
 (() => {
-  const SYMBOLS = { task: "•", event: "○" };
-  const DONE = new Set(["completed", "cancelled", "dropped"]);
   const ENUM_FIELDS = new Set(["status", "type", "work_mode"]);
-  const FIELD_LABELS = {
-    due_at: "Due", start_at: "Start", end_at: "End", work_mode: "Work mode",
-    parent_id: "Parent", title: "Title", type: "Type", status: "Status", description: "Description",
-  };
 
   const view = document.getElementById("view");
   const back = document.getElementById("back");
@@ -161,18 +303,23 @@
   const subheading = document.getElementById("subheading");
   history.scrollRestoration = "manual";
 
-  const query = new URLSearchParams(location.search);
-  if (query.get("token")) {
-    sessionStorage.setItem("inspector-token", query.get("token"));
-    query.delete("token");
-    const rest = query.toString();
-    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) {
+    try { tg.ready(); tg.expand(); } catch (_) {}
+    try {
+      if (tg.setHeaderColor) tg.setHeaderColor("secondary_bg_color");
+      if (tg.setBackgroundColor) tg.setBackgroundColor("bg_color");
+    } catch (_) {}
   }
-  let token = sessionStorage.getItem("inspector-token") || "";
+  let initData = (tg && tg.initData) || "";
 
-  // Loaded pages survive opening an item, so Back returns to the same place.
-  let list = null;
-  let observer = null;
+  let glance = null;
+  let glanceScrollY = 0;
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  window.addEventListener("scroll", () => {
+    document.querySelector("header").classList.toggle("scrolled", window.scrollY > 4);
+  }, { passive: true });
 
   function makeElement(tag, props, children) {
     const node = document.createElement(tag);
@@ -189,9 +336,17 @@
   }
 
   const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+  const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
   const THIS_YEAR = new Date().getFullYear();
   function formatTime(value) {
     if (!value) return "Not set";
+    if (DAY_ONLY.test(value)) {
+      const moment = new Date(value + "T12:00:00");
+      if (isNaN(moment)) return value;
+      const options = { day: "numeric", month: "short" };
+      if (moment.getFullYear() !== THIS_YEAR) options.year = "numeric";
+      return moment.toLocaleDateString(undefined, options);
+    }
     if (!ISO.test(value)) return value;
     const moment = new Date(value);
     if (isNaN(moment)) return value;
@@ -211,12 +366,11 @@
     if (typeof value === "object") return JSON.stringify(value);
     return String(value);
   }
-  function labelField(key) {
-    return FIELD_LABELS[key] || humanize(key);
-  }
 
   async function fetchJson(path) {
-    const response = await fetch(path, { headers: { "X-Inspector-Token": token } });
+    const headers = {};
+    if (initData) headers["X-Telegram-Init-Data"] = initData;
+    const response = await fetch(path, { headers });
     if (!response.ok) {
       let detail = response.statusText;
       try { detail = (await response.json()).detail || detail; } catch (_) {}
@@ -234,46 +388,48 @@
   }
 
   function showState(title, body, retry, isError) {
-    view.replaceChildren(makeElement("div", { class: "state" + (isError ? " error" : "") }, [
+    view.replaceChildren(makeElement("div", { class: "state enter" + (isError ? " error" : "") }, [
       makeElement("strong", { text: title }),
       makeElement("div", { text: body }),
       retry ? makeElement("button", { type: "button", text: "Try again", onclick: retry }) : null,
     ]));
   }
 
-  // The token is the only login. It stays in this tab (sessionStorage) until the tab closes.
-  function showLogin(rejected) {
-    setHeader("My Company", "Vee Inspector · Read only", false);
-    const input = makeElement("input", {
-      type: "password", autocomplete: "current-password", spellcheck: "false",
-      placeholder: "Inspector token", "aria-label": "Inspector token",
-    });
-    const form = makeElement("form", { class: "login" }, [input, makeElement("button", { type: "submit", text: "Unlock" })]);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const value = input.value.trim();
-      if (!value) return;
-      token = value;
-      sessionStorage.setItem("inspector-token", token);
-      handleRoute(true);
-    });
-    view.replaceChildren(makeElement("div", { class: "state" + (rejected ? " error" : "") }, [
-      makeElement("strong", { text: rejected ? "That token was not accepted" : "Locked" }),
-      makeElement("div", { text: rejected ? "Check it and try again." : "Enter the Inspector token to open it." }),
-      form,
-    ]));
-    input.focus();
+  function showOpenFromTelegram() {
+    setHeader("Company", "here's your company's work state.", false);
+    showState(
+      "Open from Vee",
+      "Tap Company on your Vee bot in Telegram. That proves who you are.",
+      null,
+      false
+    );
+  }
+
+  function settleCount(node, target) {
+    const end = Math.max(0, Number(target) || 0);
+    if (reduceMotion || end === 0) {
+      node.textContent = String(end);
+      return;
+    }
+    const start = performance.now();
+    const duration = 520;
+    function tick(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      node.textContent = String(Math.round(end * eased));
+      if (t < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
   }
 
   function showError(error, retry) {
     if (error.status === 401) {
-      const rejected = !!token;
-      token = "";
-      sessionStorage.removeItem("inspector-token");
-      showLogin(rejected);
+      showState("Could not verify you", "Open Company again from Vee in Telegram.", retry, true);
+    } else if (error.status === 404) {
+      showState("Not found", "This item is not in your progress memory.", null, true);
+    } else {
+      showState("Could not load", error.message || "Something went wrong.", retry, true);
     }
-    else if (error.status === 404) showState("Not found", "This item is not in your recorded items.", null, true);
-    else showState("Could not load", error.message || "Something went wrong.", retry, true);
   }
 
   async function runWithSpinner(work) {
@@ -281,238 +437,401 @@
     try { await work(); } finally { refresh.classList.remove("spin"); }
   }
 
-  // ---- Screen 1: recorded items ----
-
   function describeWhen(item) {
-    if (item.type === "event" && item.start_at) return formatTime(item.start_at);
+    // Glance/list meta: prefer the coming window, else due, else last touch.
+    if (item.start_at) {
+      return item.end_at
+        ? `${formatTime(item.start_at)} – ${formatTime(item.end_at)}`
+        : "starts " + formatTime(item.start_at);
+    }
     if (item.due_at) return "due " + formatTime(item.due_at);
-    return "recorded " + formatTime(item.created_at);
+    return "updated " + formatTime(item.updated_at || item.created_at);
   }
 
-  function buildRow(item) {
-    return makeElement("li", { class: DONE.has(item.status) ? "done" : null }, [
+  const GLANCE_VISIBLE = 4;
+
+  // Basics from docs/symbols.md (same alignment map as Telegram replies).
+  const ALIGNMENT = { task: "•", event: "○", note: "–" };
+  const REFLECTION_DONE = "×";
+
+  function readItemSymbol(item, done) {
+    if (done || item.status === "completed") return REFLECTION_DONE;
+    return ALIGNMENT[item.type] || ALIGNMENT.task;
+  }
+
+  function describeRowMeta(item, done) {
+    const bits = [];
+    // × already means completed — don't also say "Completed".
+    if (!done && item.status && item.status !== "todo") bits.push(humanize(item.status));
+    bits.push(describeWhen(item));
+    if (item.child_total > 0) {
+      bits.push(item.child_open > 0 ? `${item.child_open} open under` : `${item.child_total} under`);
+    }
+    return bits.join(" · ");
+  }
+
+  function openItem(itemId) {
+    glanceScrollY = window.scrollY;
+    location.hash = "#/items/" + itemId;
+  }
+
+  function buildRow(item, done) {
+    const symbolClass = done
+      ? "symbol done"
+      : (item.status === "blocked" ? "symbol blocked" : "symbol");
+    return makeElement("li", { class: done ? "done" : null }, [
       makeElement("button", { class: "row", type: "button", onclick: () => openItem(item.id) }, [
-        makeElement("span", { class: "symbol", "aria-label": item.type, text: SYMBOLS[item.type] || "–" }),
+        makeElement("span", {
+          class: symbolClass,
+          "aria-hidden": "true",
+          text: readItemSymbol(item, done),
+        }),
         makeElement("span", {}, [
           makeElement("div", { class: "title", text: item.title }),
-          makeElement("div", { class: "meta", text: `${humanize(item.status)} · ${describeWhen(item)}` }),
+          makeElement("div", { class: "meta", text: describeRowMeta(item, done) }),
         ]),
         makeElement("span", { class: "chevron", "aria-hidden": "true", text: "›" }),
       ]),
     ]);
   }
 
-  function openItem(itemId) {
-    if (list) list.scrollY = window.scrollY;
-    location.hash = "#/items/" + itemId;
-  }
-
-  function buildCountLabel(total) {
-    return `Vee Inspector · ${total} recorded item${total === 1 ? "" : "s"}`;
-  }
-
-  function renderFoot() {
-    if (!list.foot) return;
-    if (list.error) {
-      list.foot.replaceChildren("Couldn't load more · ", makeElement("button", { type: "button", text: "Retry", onclick: loadNextPage }));
-    } else if (list.cursor) {
-      list.foot.textContent = list.loading ? "Loading more…" : "";
+  function buildPulse(pulse, animate) {
+    const openNode = makeElement("strong", { text: animate ? "0" : String(pulse.open || 0) });
+    const blockedNode = makeElement("strong", { text: animate ? "0" : String(pulse.blocked || 0) });
+    const doneNode = makeElement("strong", { text: animate ? "0" : String(pulse.done_lately || 0) });
+    const blockedLabel = makeElement("span", {});
+    if ((pulse.blocked || 0) > 0) {
+      blockedLabel.append(
+        makeElement("span", { class: "mark-dot", "aria-hidden": "true" }),
+        document.createTextNode("Blocked"),
+      );
     } else {
-      list.foot.textContent = list.total > list.items.length ? "" : `All ${list.total} items`;
+      blockedLabel.textContent = "Blocked";
     }
+    const section = makeElement("section", {
+      class: "pulse" + (animate ? " enter enter-delay-1" : ""),
+      "aria-label": "Progress pulse",
+    }, [
+      makeElement("div", { class: "pulse-cell" }, [
+        openNode,
+        makeElement("span", { text: "Still open" }),
+      ]),
+      makeElement("div", { class: "pulse-cell attention" }, [
+        blockedNode,
+        blockedLabel,
+      ]),
+      makeElement("div", { class: "pulse-cell" }, [
+        doneNode,
+        makeElement("span", { text: "Done lately" }),
+      ]),
+    ]);
+    if (animate) {
+      requestAnimationFrame(() => {
+        settleCount(openNode, pulse.open || 0);
+        settleCount(blockedNode, pulse.blocked || 0);
+        settleCount(doneNode, pulse.done_lately || 0);
+      });
+    }
+    return section;
   }
 
-  async function loadNextPage() {
-    if (!list || list.loading || !list.cursor) return;
-    list.loading = true;
-    list.error = false;
-    renderFoot();
-    try {
-      const page = await fetchJson("/inspector/api/items?cursor=" + encodeURIComponent(list.cursor));
-      list.items.push(...page.items);
-      list.cursor = page.next_cursor;
-      list.total = page.total;
-      if (list.ul) list.ul.append(...page.items.map(buildRow));
-      subheading.textContent = buildCountLabel(list.total);
-    } catch (_) {
-      list.error = true;
-    } finally {
-      list.loading = false;
-      renderFoot();
+  function buildListSection(title, hint, kind, items, done, animate) {
+    const delay = done ? " enter-delay-3" : " enter-delay-2";
+    const expanded = kind === "open" ? glance.openExpanded : glance.doneExpanded;
+    const visible = expanded ? items : items.slice(0, GLANCE_VISIBLE);
+    const head = makeElement("div", { class: "section-head" }, [
+      makeElement("h2", { text: title }),
+      hint ? makeElement("p", { text: hint }) : null,
+    ]);
+    if (!items.length) {
+      return makeElement("section", { class: "section" + (animate ? " enter" + delay : "") }, [
+        head,
+        makeElement("div", {
+          class: "empty-block",
+          text: done ? "Nothing completed in this window." : "Nothing open right now.",
+        }),
+      ]);
     }
+    const foot = items.length > GLANCE_VISIBLE
+      ? makeElement("div", { class: "list-foot" }, [
+          makeElement("button", {
+            type: "button",
+            text: expanded ? "Show less" : `Show all ${items.length}`,
+            onclick: () => {
+              if (kind === "open") glance.openExpanded = !glance.openExpanded;
+              else glance.doneExpanded = !glance.doneExpanded;
+              renderGlanceHome(false);
+            },
+          }),
+        ])
+      : null;
+    return makeElement("section", { class: "section" + (animate ? " enter" + delay : "") }, [
+      head,
+      makeElement("ul", { class: "list" }, visible.map((item) => buildRow(item, done))),
+      foot,
+    ]);
   }
 
-  function showList() {
-    if (observer) observer.disconnect();
-    if (!list.items.length) {
-      showState("Nothing recorded yet", "Tasks and events appear here once Vee records them.");
-      return;
-    }
-    list.ul = makeElement("ul", { class: "list" }, list.items.map(buildRow));
-    list.foot = makeElement("div", { class: "list-foot" });
-    view.replaceChildren(list.ul, list.foot);
-    renderFoot();
-    observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadNextPage();
-    }, { rootMargin: "600px 0px" });
-    observer.observe(list.foot);
+  function openCommitments() {
+    glanceScrollY = window.scrollY;
+    location.hash = "#/commitments";
   }
 
-  function showListSkeleton() {
-    const rows = [0, 1, 2, 3, 4].map(() => makeElement("li", { class: "skeleton-row" }, [
-      makeElement("div", { class: "skeleton" }), makeElement("div", { class: "skeleton short" }),
+  function buildCommitmentsNav() {
+    const count = glance.commitment_count || 0;
+    const label = count
+      ? ["Commitments ", makeElement("span", { text: "· " + count })]
+      : ["Commitments ", makeElement("span", { text: "· none yet" })];
+    return makeElement("div", { class: "glance-nav" }, [
+      makeElement("button", { type: "button", onclick: openCommitments }, label),
+    ]);
+  }
+
+  function renderGlanceHome(animate) {
+    const name = glance.display_name || "Company";
+    setHeader(name, "here's your company's work state.", false);
+    const days = glance.done_days || 14;
+    const shouldAnimate = !!animate && !reduceMotion;
+    if (glance.openExpanded == null) glance.openExpanded = false;
+    if (glance.doneExpanded == null) glance.doneExpanded = false;
+    view.replaceChildren(makeElement("div", { class: "glance-body" }, [
+      buildPulse(glance.pulse || {}, shouldAnimate),
+      buildListSection(
+        "Still open",
+        glance.open_total ? `${glance.open_total} parents` : null,
+        "open",
+        glance.open,
+        false,
+        shouldAnimate,
+      ),
+      buildListSection(
+        "Recently done",
+        `Last ${days} days`,
+        "done",
+        glance.done,
+        true,
+        shouldAnimate,
+      ),
+      buildCommitmentsNav(),
     ]));
-    view.replaceChildren(makeElement("ul", { class: "list", "aria-label": "Loading items" }, rows));
   }
 
-  let ownerName = null;   // null: not asked yet. "": asked, no name to show.
-  async function loadOwnerName() {
-    if (ownerName !== null) return;
-    try { ownerName = (await fetchJson("/inspector/api/owner")).display_name || ""; }
-    catch (_) { ownerName = ""; }
+  function showGlanceSkeleton() {
+    const rows = [0, 1, 2].map(() => makeElement("li", { class: "skeleton-row" }, [
+      makeElement("div", { class: "skeleton" }),
+      makeElement("div", { class: "skeleton short" }),
+    ]));
+    view.replaceChildren(makeElement("div", { class: "glance-body", "aria-label": "Loading" }, [
+      makeElement("div", { class: "pulse" }, [0, 1, 2].map(() =>
+        makeElement("div", { class: "pulse-cell" }, [
+          makeElement("div", { class: "skeleton", style: "height:36px;width:48%;margin:0 auto" }),
+          makeElement("div", { class: "skeleton short", style: "width:60%;margin:10px auto 0" }),
+        ])
+      )),
+      makeElement("ul", { class: "list" }, rows),
+      makeElement("ul", { class: "list" }, rows.slice(0, 2)),
+    ]));
   }
 
-  async function renderList(reload) {
-    await loadOwnerName();
-    setHeader(ownerName || "My Company", list ? buildCountLabel(list.total) : "Vee Inspector · Read only", false);
-    if (list && !reload) {
-      showList();
-      window.scrollTo(0, list.scrollY || 0);
+  async function renderGlance(reload) {
+    if (!initData) {
+      showOpenFromTelegram();
       return;
     }
-    list = null;
+    if (glance && !reload) {
+      renderGlanceHome(false);
+      window.scrollTo(0, glanceScrollY || 0);
+      return;
+    }
+    glance = null;
     window.scrollTo(0, 0);
-    showListSkeleton();
+    showGlanceSkeleton();
     await runWithSpinner(async () => {
       try {
-        const page = await fetchJson("/inspector/api/items");
-        list = { items: page.items, cursor: page.next_cursor, total: page.total, scrollY: 0 };
-        subheading.textContent = buildCountLabel(list.total);
-        showList();
+        const body = await fetchJson("/inspector/api/glance");
+        glance = {
+          display_name: body.display_name,
+          pulse: body.pulse,
+          open: body.open || [],
+          open_total: body.open_total || 0,
+          done: body.done || [],
+          done_total: body.done_total || 0,
+          done_days: body.done_days || 14,
+          commitment_count: body.commitment_count || 0,
+          openExpanded: false,
+          doneExpanded: false,
+        };
+        renderGlanceHome(true);
       } catch (error) {
-        showError(error, () => renderList(true));
+        showError(error, () => renderGlance(true));
       }
     });
   }
 
-  // ---- Screen 2: item details ----
-
-  function describeSchedule(item) {
-    if (item.type === "event" && item.start_at) {
-      return item.end_at ? `${formatTime(item.start_at)} – ${formatTime(item.end_at)}` : formatTime(item.start_at);
+  function listScheduleLines(item) {
+    // Three dates, three jobs — never collapse them into one unlabeled string:
+    // start_at = when it begins; end_at = when the window closes (only with start);
+    // due_at = deadline. Show each that exists.
+    const lines = [];
+    if (item.start_at) {
+      lines.push(
+        item.end_at
+          ? `${formatTime(item.start_at)} – ${formatTime(item.end_at)}`
+          : "Starts " + formatTime(item.start_at)
+      );
     }
-    if (item.due_at) return formatTime(item.due_at);
-    if (item.start_at) return formatTime(item.start_at);
-    return "Not set";
+    if (item.due_at) lines.push("Due " + formatTime(item.due_at));
+    return lines;
   }
 
-  function buildFacts(item) {
-    const facts = [
-      ["Type", humanize(item.type)],
-      ["Status", humanize(item.status)],
-      ["Due / scheduled", describeSchedule(item)],
-    ];
-    if (item.work_mode) facts.push(["Work mode", humanize(item.work_mode)]);
-    if (item.carried_since) facts.push(["Carried since", item.carried_since]);
-    if (item.flags.length) facts.push(["Flags", item.flags.join(", ")]);
-    if (item.parent_id) facts.push(["Parent", item.parent_id, true]);
-    return makeElement("dl", { class: "facts" }, facts.map(([name, value, mono]) => makeElement("div", {}, [
-      makeElement("dt", { text: name }),
-      makeElement("dd", { class: mono ? "mono" : null, text: value }),
-    ])));
+  function listExtraFields(item) {
+    // Body owns the fields the sticky header does not already show (title / status / dates).
+    const fields = [];
+    if (item.type) {
+      const glyph = ALIGNMENT[item.type] || ALIGNMENT.task;
+      fields.push(["Type", `${glyph} ${humanize(item.type)}`]);
+    }
+    if (item.work_mode) fields.push(["Work mode", humanize(item.work_mode)]);
+    if (item.carried_since) fields.push(["Carried since", formatTime(item.carried_since)]);
+    if (item.flags && item.flags.length) fields.push(["Flags", item.flags.map(humanize).join(", ")]);
+    return fields;
   }
 
-  // History stores only new values; replay it to recover what each change replaced.
-  function describeChanges(history) {
+  function buildLead(item, parent) {
+    const fields = listExtraFields(item);
+    const fieldBlock = fields.length
+      ? makeElement("ul", { class: "field-list" }, fields.map(([label, value]) =>
+          makeElement("li", {}, [
+            makeElement("span", { class: "label", text: label }),
+            makeElement("span", { class: "value", text: value }),
+          ])
+        ))
+      : null;
+    return makeElement("div", { class: "detail-lead" }, [
+      fieldBlock,
+      parent
+        ? makeElement("button", {
+            class: "parent-link",
+            type: "button",
+            onclick: () => openItem(parent.id),
+          }, [
+            makeElement("span", { text: "Part of " }),
+            parent.title,
+          ])
+        : null,
+      item.description
+        ? makeElement("p", { class: "description", text: item.description })
+        : null,
+    ]);
+  }
+
+  function buildChildren(children) {
+    if (!children || !children.length) return null;
+    return makeElement("section", { class: "detail-block" }, [
+      makeElement("h3", { text: "Under this" }),
+      makeElement("ul", { class: "list" }, children.map((child) => {
+        const done = child.status === "completed" || child.status === "cancelled";
+        return buildRow(child, done);
+      })),
+    ]);
+  }
+
+  function describeStory(history) {
     const known = {};
-    return history.map((row) => {
-      const lines = [];
+    const story = [];
+    for (const row of history) {
       const changes = row.changes || {};
+      let line = null;
       if (row.kind === "created") {
-        if ("status" in changes) lines.push(formatField("status", changes.status));
-        for (const [key, value] of Object.entries(changes)) {
-          if (["title", "type", "status"].includes(key)) continue;
-          lines.push([labelField(key) + ": ", formatField(key, value)]);
-        }
-      } else {
-        for (const [key, value] of Object.entries(changes)) {
-          const before = key in known ? formatField(key, known[key]) : "Not set";
-          const after = formatField(key, value);
-          if (key === "status") lines.push(`${before} → ${after}`);
-          else lines.push([labelField(key) + ": ", `${before} → ${after}`]);
-        }
+        line = "Opened as " + formatField("status", changes.status || "todo");
+      } else if ("status" in changes) {
+        const before = "status" in known ? formatField("status", known.status) : "Not set";
+        line = `${before} → ${formatField("status", changes.status)}`;
+      } else if ("title" in changes) {
+        line = "Renamed";
       }
       Object.assign(known, changes);
-      return { row, lines };
-    }).reverse();
+      if (line) story.push({ kind: line, when: formatTime(row.created_at) });
+    }
+    return story.reverse();
   }
 
-  function buildHistory(history) {
-    if (!history.length) return makeElement("p", { class: "empty-line", text: "No history recorded." });
-    return makeElement("ol", { class: "timeline" }, describeChanges(history).map(({ row, lines }) =>
-      makeElement("li", { class: "operation" }, [
-        makeElement("div", { class: "operation-kind", text: humanize(row.kind) }),
-        makeElement("div", { class: "operation-when", text: formatTime(row.created_at) }),
-        ...lines.map((line) => makeElement("div", { class: "operation-change" },
-          Array.isArray(line) ? [makeElement("span", { text: line[0] }), line[1]] : line)),
-      ])
-    ));
+  function buildChevronIcon() {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("stroke", "currentColor");
+    icon.setAttribute("stroke-width", "2");
+    icon.innerHTML = '<path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>';
+    return icon;
   }
 
-  function buildSource(messages) {
-    const title = messages.length > 1 ? `Original messages (${messages.length})` : "Original message";
-    const body = messages.length
+  function buildProvenance(item, history, messages) {
+    const story = describeStory(history || []);
+    const storyBlock = story.length
+      ? makeElement("ol", { class: "timeline" }, story.map((entry) =>
+          makeElement("li", { class: "operation" }, [
+            makeElement("div", { class: "operation-kind", text: entry.kind }),
+            makeElement("div", { class: "operation-when", text: entry.when }),
+          ])
+        ))
+      : makeElement("p", { class: "empty-line", text: "No status story yet." });
+
+    const messageNodes = (messages && messages.length)
       ? messages.map((message) => makeElement("div", { class: "bubble" }, [
-          makeElement("div", { class: "meta", text: `${message.role === "assistant" ? "Vee" : "Founder"} · ${formatTime(message.created_at)}` }),
+          makeElement("div", {
+            class: "meta",
+            text: `${message.role === "assistant" ? "Vee" : "Founder"} · ${formatTime(message.created_at)}`,
+          }),
           makeElement("p", { text: message.text }),
         ]))
       : [makeElement("p", { class: "empty-line", text: "No source message linked." })];
-    return makeElement("details", { class: "source" }, [
+
+    return makeElement("details", { class: "provenance" }, [
       makeElement("summary", {}, [
-        makeElement("span", { text: title }),
-        (() => {
-          const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-          icon.setAttribute("viewBox", "0 0 24 24");
-          icon.setAttribute("fill", "none");
-          icon.setAttribute("stroke", "currentColor");
-          icon.setAttribute("stroke-width", "2");
-          icon.innerHTML = '<path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>';
-          return icon;
-        })(),
+        makeElement("span", { text: "How this got here" }),
+        buildChevronIcon(),
       ]),
-      ...body,
+      makeElement("div", { class: "provenance-body" }, [
+        makeElement("h4", { text: "Story" }),
+        storyBlock,
+        makeElement("h4", { text: messages && messages.length > 1 ? "Messages" : "Message" }),
+        ...messageNodes,
+        makeElement("div", {
+          class: "stamps",
+          text: `Recorded ${formatTime(item.created_at)} · Updated ${formatTime(item.updated_at)}`,
+        }),
+      ]),
     ]);
   }
 
   function showDetailSkeleton() {
     view.replaceChildren(makeElement("div", { "aria-label": "Loading item" }, [
-      makeElement("div", { class: "skeleton", style: "height:28px;width:75%;margin:14px 0 10px" }),
-      makeElement("div", { class: "skeleton short", style: "width:30%" }),
-      makeElement("div", { class: "facts" }, [0, 1, 2, 3].map(() => makeElement("div", {}, [
-        makeElement("div", { class: "skeleton short", style: "width:50%" }), makeElement("div", { class: "skeleton", style: "margin-top:8px;width:70%" }),
-      ]))),
+      makeElement("div", { class: "skeleton", style: "height:44px;border-radius:16px;margin-top:6px" }),
+      makeElement("div", { class: "skeleton short", style: "width:48%;margin-top:18px" }),
     ]));
   }
 
   async function renderItem(itemId) {
-    if (observer) observer.disconnect();
-    setHeader("Item details", "Vee Inspector · Read only", true);
+    if (!initData) {
+      showOpenFromTelegram();
+      return;
+    }
+    setHeader("…", "Loading", true);
     window.scrollTo(0, 0);
     showDetailSkeleton();
     await runWithSpinner(async () => {
       try {
-        const { item, history, messages } = await fetchJson("/inspector/api/items/" + encodeURIComponent(itemId));
+        const { item, parent, children, history, messages } = await fetchJson(
+          "/inspector/api/items/" + encodeURIComponent(itemId)
+        );
+        // Header owns title + status + dates once; body uses the space for other fields.
+        const subtitle = [humanize(item.status), ...listScheduleLines(item)].join(" · ");
+        setHeader(item.title, subtitle || "Progress memory", true);
         view.replaceChildren(makeElement("article", { class: "detail" }, [
-          makeElement("h2", { text: item.title }),
-          makeElement("div", { class: "item-id", text: item.id }),
-          buildFacts(item),
-          item.description ? makeElement("p", { class: "description", text: item.description }) : null,
-          makeElement("hr", { class: "rule" }),
-          makeElement("h3", { text: "History" }),
-          buildHistory(history),
-          makeElement("hr", { class: "rule" }),
-          buildSource(messages),
-          makeElement("div", { class: "stamps", text: `Recorded ${formatTime(item.created_at)} · Updated ${formatTime(item.updated_at)}` }),
+          buildLead(item, parent),
+          buildChildren(children),
+          buildProvenance(item, history, messages),
         ]));
       } catch (error) {
         showError(error, () => renderItem(itemId));
@@ -520,17 +839,82 @@
     });
   }
 
-  // ---- routing ----
+  function describeCadence(rule) {
+    if (rule.pattern === "weekly_count") return `${rule.times_per_week || 0}× / week`;
+    if (rule.pattern === "weekly_days") {
+      const days = (rule.weekdays || []).map((day) => humanize(day));
+      return days.length ? days.join(", ") : "Weekly days";
+    }
+    if (rule.pattern === "monthly_day") return `Day ${rule.month_day} each month`;
+    return "Daily";
+  }
+
+  function describeCommitmentMeta(rule) {
+    const bits = [describeCadence(rule)];
+    if (rule.start_time) bits.push("at " + rule.start_time);
+    if (rule.next_due) bits.push("next " + formatTime(rule.next_due));
+    if (rule.status === "paused") bits.unshift("Paused");
+    return bits.join(" · ");
+  }
+
+  function buildCommitmentRow(rule) {
+    const paused = rule.status === "paused";
+    return makeElement("div", { class: "commitment-row" + (paused ? " paused" : "") }, [
+      makeElement("span", {
+        class: "symbol" + (paused ? " done" : ""),
+        "aria-hidden": "true",
+        text: ALIGNMENT[rule.type] || ALIGNMENT.task,
+      }),
+      makeElement("span", {}, [
+        makeElement("div", { class: "title", text: rule.title }),
+        makeElement("div", { class: "meta", text: describeCommitmentMeta(rule) }),
+      ]),
+    ]);
+  }
+
+  async function renderCommitments(reload) {
+    if (!initData) {
+      showOpenFromTelegram();
+      return;
+    }
+    setHeader("Commitments", "Ongoing rhythm", true);
+    window.scrollTo(0, 0);
+    view.replaceChildren(makeElement("div", { "aria-label": "Loading commitments" }, [
+      makeElement("div", { class: "skeleton", style: "height:48px;border-radius:16px;margin-top:6px" }),
+      makeElement("div", { class: "skeleton", style: "height:48px;border-radius:16px;margin-top:8px" }),
+    ]));
+    await runWithSpinner(async () => {
+      try {
+        const body = await fetchJson("/inspector/api/commitments");
+        const rows = body.commitments || [];
+        if (!rows.length) {
+          view.replaceChildren(makeElement("div", {
+            class: "empty-block",
+            text: "No recurring commitments yet.",
+          }));
+          return;
+        }
+        view.replaceChildren(makeElement("div", { class: "list" }, rows.map(buildCommitmentRow)));
+      } catch (error) {
+        showError(error, () => renderCommitments(true));
+      }
+    });
+  }
 
   function readItemId() {
     const match = location.hash.match(/^#\/items\/([^/]+)$/);
     return match ? decodeURIComponent(match[1]) : null;
   }
 
+  function checkCommitmentsRoute() {
+    return /^#\/commitments\/?$/.test(location.hash || "");
+  }
+
   function handleRoute(reload) {
     const itemId = readItemId();
     if (itemId) renderItem(itemId);
-    else renderList(reload);
+    else if (checkCommitmentsRoute()) renderCommitments(reload);
+    else renderGlance(reload);
   }
 
   back.addEventListener("click", () => {
@@ -539,7 +923,7 @@
   });
   refresh.addEventListener("click", () => handleRoute(true));
   window.addEventListener("hashchange", () => {
-    if (readItemId()) history.replaceState({ fromList: true }, "");
+    if (readItemId() || checkCommitmentsRoute()) history.replaceState({ fromList: true }, "");
     handleRoute(false);
   });
   handleRoute(false);

@@ -30,6 +30,7 @@ import uvicorn  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 
 from api.inspector.routes import router as inspector_router  # noqa: E402
+from api.telegram.init_data import build_webapp_init_data  # noqa: E402
 from lab.app import create_app  # noqa: E402
 from lab.domain.fixtures.brain_dump import (  # noqa: E402
     build_golden_decision,
@@ -52,9 +53,31 @@ needs_db = pytest.mark.skipif(
 )
 
 LAB_TOKEN = "browser-lab-token"
-INSPECTOR_TOKEN = "browser-inspector-token"
+INSPECTOR_BOT = "123456:browser-inspector-bot-token"
 # Markup that would run a script and add a visible element if the browser parsed it.
 HOSTILE = '<img src="x" onerror="window.__xss = 1"><b class="pwned">pwned</b>'
+
+
+def inject_company_mini_app(page, chat_id: str, *, first_name: str = "Founder") -> None:
+    """Pretend Telegram opened Company so the page has signed initData."""
+    init = build_webapp_init_data(
+        INSPECTOR_BOT,
+        {"id": chat_id, "first_name": first_name},
+    )
+    page.add_init_script(
+        """
+        window.Telegram = {
+          WebApp: {
+            initData: %s,
+            ready() {},
+            expand() {},
+            setHeaderColor() {},
+            setBackgroundColor() {},
+          },
+        };
+        """
+        % (json.dumps(init),)
+    )
 
 
 async def send_nothing(*, chat_id: str, text: str) -> None:
@@ -158,7 +181,7 @@ def start_lab(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 
 @pytest.fixture(name="inspector_url")
 def start_inspector(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    monkeypatch.setenv("INSPECTOR_TOKEN", INSPECTOR_TOKEN)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", INSPECTOR_BOT)
     app = FastAPI()
     app.include_router(inspector_router)
     with serve_app(app) as url:
@@ -258,9 +281,8 @@ def test_hostile_turn_text_in_tracer_stays_text(page, lab_url: str) -> None:
 @needs_db
 def test_hostile_item_title_in_inspector_stays_text(page, inspector_url: str, monkeypatch) -> None:
     founder = seed_hostile_item(HOSTILE)
-    monkeypatch.setenv("INSPECTOR_TELEGRAM_ID", founder)
-
-    page.goto(f"{inspector_url}/inspector?token={INSPECTOR_TOKEN}")
+    inject_company_mini_app(page, founder)
+    page.goto(f"{inspector_url}/inspector")
     page.locator(".title", has_text="<img").first.wait_for(timeout=15000)
     page.locator("button.row", has_text="<img").first.click()  # open the item's details
     page.locator("details.source > summary").first.click()  # the source messages are folded
@@ -287,13 +309,8 @@ def test_hostile_telegram_name_in_access_bay_stays_text(page, lab_url: str, monk
 @needs_db
 def test_hostile_telegram_name_in_inspector_heading_stays_text(page, inspector_url: str, monkeypatch) -> None:
     founder = seed_hostile_item("plain title")
-    monkeypatch.setenv("INSPECTOR_TELEGRAM_ID", founder)
-
-    async def answer_with_hostile_name(chat_id: str) -> str:
-        return HOSTILE
-
-    monkeypatch.setattr("api.telegram.profile.ask_telegram_for_name", answer_with_hostile_name)
-    page.goto(f"{inspector_url}/inspector?token={INSPECTOR_TOKEN}")
+    inject_company_mini_app(page, founder, first_name=HOSTILE)
+    page.goto(f"{inspector_url}/inspector")
     page.locator("#heading", has_text="<img").wait_for(timeout=15000)
     assert_inert(page)
 

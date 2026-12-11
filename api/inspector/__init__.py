@@ -1,1 +1,1 @@
-"""Inspector V0 — read-only view of what Vee has recorded."""
+"""Company Mini App — private progress glance opened from Vee in Telegram."""

@@ -3,10 +3,10 @@
 
     python3 scripts/make_env.py                        # first time: create .env
     python3 scripts/make_env.py --rotate               # new values for every rotatable secret
-    python3 scripts/make_env.py --rotate INSPECTOR_TOKEN
+    python3 scripts/make_env.py --rotate LAB_ACCESS_TOKEN
 
 What creating does
-- Generates POSTGRES_PASSWORD, LAB_ACCESS_TOKEN, TELEGRAM_WEBHOOK_SECRET and INSPECTOR_TOKEN
+- Generates POSTGRES_PASSWORD, LAB_ACCESS_TOKEN, and TELEGRAM_WEBHOOK_SECRET
   with the operating system's secure random source.
 - Builds DATABASE_URL from the same password.
 - Asks for keys other services issue (hidden input for secrets; press Enter to skip and fill in later).
@@ -15,10 +15,11 @@ What creating does
 What rotating does
 - Replaces only the named secrets in the existing .env, in place. Every other line stays as it is,
   including the bot token, the Together key, and WEBHOOK_URL.
-- Rotatable: LAB_ACCESS_TOKEN, TELEGRAM_WEBHOOK_SECRET, INSPECTOR_TOKEN.
+- Rotatable: LAB_ACCESS_TOKEN, TELEGRAM_WEBHOOK_SECRET.
 - The running app and Lab keep the old values until they restart. Restart them to apply the new ones.
 - Restarting the app also re-registers the Telegram webhook with the new TELEGRAM_WEBHOOK_SECRET.
-- Anyone logged in to the Lab or the Inspector must log in again with the new token.
+- Anyone logged in to the Lab must log in again with the new token.
+- Company Mini App login is Telegram initData (no rotatable inspector token).
 
 What it never does
 - It never prints, logs, or keeps a generated secret anywhere except the .env file.
@@ -48,10 +49,10 @@ TEMPLATE = ROOT / ".env.example"
 TARGET = ROOT / ".env"
 
 # Made here, from the secure random source.
-GENERATED = ("POSTGRES_PASSWORD", "LAB_ACCESS_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "INSPECTOR_TOKEN")
+GENERATED = ("POSTGRES_PASSWORD", "LAB_ACCESS_TOKEN", "TELEGRAM_WEBHOOK_SECRET")
 
 # Secrets that --rotate may replace. POSTGRES_PASSWORD is deliberately absent (see the docstring).
-ROTATABLE = ("LAB_ACCESS_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "INSPECTOR_TOKEN")
+ROTATABLE = ("LAB_ACCESS_TOKEN", "TELEGRAM_WEBHOOK_SECRET")
 
 # Issued by someone else, so we can only ask for them. (key, hidden, what to tell the user)
 ASKED = (
@@ -206,8 +207,6 @@ def rotate(keys: List[str]) -> None:
     print("Restart the app and the Lab so they load the new values. Until then they keep the old ones.")
     if "LAB_ACCESS_TOKEN" in keys:
         print("  Lab: log in again with the new LAB_ACCESS_TOKEN.")
-    if "INSPECTOR_TOKEN" in keys:
-        print("  Inspector: enter the new INSPECTOR_TOKEN on the page.")
     if "TELEGRAM_WEBHOOK_SECRET" in keys:
         print("  Restarting the app re-registers the Telegram webhook with the new secret.")
 

@@ -1,4 +1,4 @@
-"""Telegram names are read live, shown in the Lab and the Inspector, and never saved."""
+"""Telegram names are read live, shown in the Lab, and never saved."""
 
 from __future__ import annotations
 
@@ -9,14 +9,11 @@ from pathlib import Path
 
 import pytest
 from dotenv import load_dotenv
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
 load_dotenv()
 
-from api.inspector.routes import router as inspector_router  # noqa: E402
 from api.telegram import profile  # noqa: E402
 from api.telegram.profile import fetch_display_name, format_display_name  # noqa: E402
 from lab.app import create_app  # noqa: E402
@@ -30,7 +27,6 @@ needs_db = pytest.mark.skipif(
 )
 
 LAB_TOKEN = "profile-lab-token"
-INSPECTOR_TOKEN = "profile-inspector-token"
 
 
 @pytest.fixture(autouse=True)
@@ -151,41 +147,14 @@ def test_access_bay_still_works_when_telegram_does_not_answer(monkeypatch: pytes
     assert row["channels"][0]["display_name"] is None
 
 
-@needs_db
-def test_inspector_heading_name_is_read_not_saved(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("INSPECTOR_TOKEN", INSPECTOR_TOKEN)
-    chat = make_fresh_chat_id()
-    run_ingress_turn(platform="telegram", platform_user_id=chat, role="user", text="hello")
-    monkeypatch.setenv("INSPECTOR_TELEGRAM_ID", chat)
-    calls: list = []
-    stub_telegram_names(monkeypatch, "Sam Lee", calls)
-    before = count_rows()
-
-    app = FastAPI()
-    app.include_router(inspector_router)
-    client = TestClient(app)
-    response = client.get("/inspector/api/owner", headers={"X-Inspector-Token": INSPECTOR_TOKEN})
-    assert response.json() == {"display_name": "Sam Lee"}
-    assert calls == [chat]
-    assert count_rows() == before
-
-
-def test_the_inspector_owner_route_needs_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("INSPECTOR_TOKEN", INSPECTOR_TOKEN)
-    app = FastAPI()
-    app.include_router(inspector_router)
-    response = TestClient(app).get("/inspector/api/owner", headers={"X-Inspector-Token": "wrong"})
-    assert response.status_code == 401
-
-
 def test_no_name_is_written_to_the_source() -> None:
-    """Guard: the only code that reads a name from Telegram is the lookup module."""
+    """Guard: only the Telegram profile lookup and Mini App initData parse names."""
     root = Path(__file__).resolve().parents[1]
     offenders = []
     for path in root.rglob("*.py"):
-        if ".venv" in path.parts or path.name == "test_telegram_profile.py":
+        if ".venv" in path.parts or "tests" in path.parts:
             continue
         text = path.read_text()
         if "first_name" in text or "last_name" in text:
             offenders.append(str(path.relative_to(root)))
-    assert offenders == ["api/telegram/profile.py"]
+    assert set(offenders) == {"api/telegram/profile.py", "api/telegram/init_data.py"}

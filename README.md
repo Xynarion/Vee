@@ -148,11 +148,11 @@ Contract: `llm/schema.py`. Inference: `llm/infer.py`. Parse and validate: `llm/v
 
 ## Recurring commitments and the Clerk
 
-When you say something that goes on repeating ("gym 3 times a week", "standup every weekday"), Vee keeps one **recurrence rule** instead of a pile of copies. Each rule stores how often it repeats (daily, weekly on given days, or N times a week), a start date, an optional end date, and whether it is still active.
+When you say something that goes on repeating ("gym 3 times a week", "standup every weekday"), Vee keeps one **recurrence rule** instead of a pile of copies. Each rule stores how often it repeats (daily, weekly on given days, or N times a week), a start date, an optional end date, `next_due`, and whether it is still active.
 
 - Vee uses one tool for this: `manage_commitments` (create, change, pause, resume, or end a rule). One-off work still uses `add_item` and `update_item`.
-- The **Clerk** is a background loop inside the app. It wakes every `CLERK_INTERVAL_MINUTES` (default 10), looks at active rules, and fills the next `RECURRENCE_HORIZON_DAYS` (default 14) with real work items, one per occurrence. Each occurrence is its own item with its own status and history, linked to its rule.
-- A database rule makes it impossible to create the same occurrence twice, so a restart, a crash, or two Clerks at once cannot duplicate anything. A restart after an outage catches up on what was missed, up to `RECURRENCE_CATCHUP_DAYS` (default 31) back. Only one Clerk runs at a time (a Postgres advisory lock).
+- The **Clerk** is a background loop inside the app. It wakes every `CLERK_INTERVAL_MINUTES` (default 10), looks at active rules whose `next_due` is due, and creates that day's work item (create-on-due) — not a multi-week prefill. It then advances `next_due`. When the next date would pass `end_date`, the rule ends.
+- A database rule makes it impossible to create the same occurrence twice, so a restart, a crash, or two Clerks at once cannot duplicate anything. After an outage the Clerk walks due days one at a time, up to `RECURRENCE_CATCHUP_DAYS` (default 31) back. Only one Clerk runs at a time (a Postgres advisory lock).
 - Old traces are cleared by the same loop (see `TRACE_RETENTION_DAYS`).
 
 Code: `clerk/`, `memory/repository/recurrence.py`, `tools/manage_commitments.py`. Tests: `tests/test_commitments.py`, `tests/test_clerk.py`, `tests/test_recurrence.py`.
@@ -178,6 +178,14 @@ docker compose up -d     # db, app (migrates on start), lab (waits for the app)
 
 The app is on port 8000. The Lab is on http://127.0.0.1:8010 and is published to this machine only.
 
-## The Inspector
+## Company Mini App (Inspector)
 
-`/inspector` is a read-only page of the recorded items, their history, and the messages behind them. The login is the `INSPECTOR_TOKEN` alone: open the page and enter it (it is kept in that browser tab only). It shows the earliest founder's items. To pin it to one Telegram user instead, set `INSPECTOR_TELEGRAM_ID`. Code: `api/inspector/`. Tests: `tests/test_inspector.py`.
+`/inspector` is the private **Company** glance: pulse counts (still open / blocked / done lately), then both **Still open** and **Recently done** on one screen as short parent-only lists. Tap a parent for children, history, and source messages. It is not part of the Lab.
+
+**Login:** open it from Vee’s **Company** button in Telegram. Telegram signs who you are (`initData`); the server checks that signature with `TELEGRAM_BOT_TOKEN` and shows only that user’s progress memory. There is no inspector token.
+
+**Local URL:** set the BotFather / menu button to `{WEBHOOK_URL}/inspector` (same ngrok HTTPS origin as the webhook, plus `/inspector`). Open it from Telegram — a normal browser tab has no signed proof.
+
+**Production:** prefer a subdomain such as `https://company.example.com/inspector` pointing at the app (port 8000). Keep the marketing site on its own host. Webhook host and Company host may differ in production.
+
+Code: `api/inspector/`, `api/telegram/init_data.py`. Tests: `tests/test_inspector.py`.
