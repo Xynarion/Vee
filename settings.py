@@ -76,3 +76,54 @@ def read_trace_input_usd_per_mtok() -> float:
 
 def read_trace_output_usd_per_mtok() -> float:
     return _read_float("TRACE_OUTPUT_USD_PER_MTOK", 0.25)
+
+
+# --- Inference (Together cloud / Ollama local) ---
+
+INFERENCE_PROVIDERS = frozenset({"together", "ollama"})
+DEFAULT_TOGETHER_MODEL = "Qwen/Qwen3.5-9B"
+DEFAULT_TOGETHER_BASE_URL = "https://api.together.xyz"
+DEFAULT_OLLAMA_MODEL = "qwen3.5:9b"
+DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+
+
+def read_inference_provider() -> str:
+    """together | ollama. Unknown values fall back to together."""
+    raw = (os.getenv("INFERENCE_PROVIDER") or "together").strip().lower()
+    return raw if raw in INFERENCE_PROVIDERS else "together"
+
+
+def read_together_api_key() -> str:
+    return (os.getenv("TOGETHER_API_KEY") or "").strip()
+
+
+def read_together_model() -> str:
+    return (os.getenv("TOGETHER_MODEL") or DEFAULT_TOGETHER_MODEL).strip() or DEFAULT_TOGETHER_MODEL
+
+
+def read_together_base_url() -> str:
+    raw = (os.getenv("TOGETHER_BASE_URL") or DEFAULT_TOGETHER_BASE_URL).strip()
+    return (raw or DEFAULT_TOGETHER_BASE_URL).rstrip("/")
+
+
+def read_ollama_base_url() -> str:
+    raw = (os.getenv("OLLAMA_BASE_URL") or DEFAULT_OLLAMA_BASE_URL).strip()
+    return (raw or DEFAULT_OLLAMA_BASE_URL).rstrip("/")
+
+
+def read_ollama_model() -> str:
+    return (os.getenv("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL).strip() or DEFAULT_OLLAMA_MODEL
+
+
+def read_inference_model() -> str:
+    """Model id for the active provider."""
+    if read_inference_provider() == "ollama":
+        return read_ollama_model()
+    return read_together_model()
+
+
+def check_inference_live_ready() -> bool:
+    """True when live inference can run for the configured provider."""
+    if read_inference_provider() == "ollama":
+        return True
+    return bool(read_together_api_key())

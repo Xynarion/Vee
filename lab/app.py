@@ -29,10 +29,10 @@ from lab.runner import (  # noqa: E402
     DEFAULT_RUNS,
     DEFAULT_TIMEOUT_S,
     ExperimentManager,
-    _read_env_key,
     _get_model,
     read_public_settings,
 )
+from settings import check_inference_live_ready  # noqa: E402
 from lab.apps.access_bay.api import router as access_bay_router
 from lab.apps.overwatch.api import router as overwatch_router
 from lab.auth import Actor, get_access_token, check_login, get_optional_actor, require_token
@@ -123,8 +123,8 @@ def create_app() -> FastAPI:
         return {
             "model": _get_model(),
             "scenario": shown.title,
-            "has_api_key": bool(_read_env_key()),
-            "mock_default": not bool(_read_env_key()),
+            "has_api_key": check_inference_live_ready(),
+            "mock_default": not check_inference_live_ready(),
             "defaults": defaults,
             "running": manager.is_running(),
             "current": current,
@@ -146,7 +146,7 @@ def create_app() -> FastAPI:
     async def start(body: StartBody, actor: Optional[Actor] = Depends(get_optional_actor)) -> dict:
         settings = body.model_dump()
         if settings.get("mock") is None:
-            settings["mock"] = not bool(_read_env_key())
+            settings["mock"] = not check_inference_live_ready()
         force = bool(settings.pop("force"))
         try:
             exp = await manager.start(

@@ -177,6 +177,7 @@ def test_reload_does_not_start_a_new_experiment(tmp_path: Path) -> None:
 
 
 def test_live_requires_key(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("INFERENCE_PROVIDER", "together")
     monkeypatch.delenv("TOGETHER_API_KEY", raising=False)
 
     async def run_main() -> None:
@@ -184,6 +185,23 @@ def test_live_requires_key(tmp_path: Path, monkeypatch) -> None:
         async with client:
             res = await client.post("/api/experiments", json={"runs": 1, "mock": False})
             assert res.status_code == 400
+
+    asyncio.run(run_main())
+
+
+def test_ollama_live_does_not_need_together_key(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("INFERENCE_PROVIDER", "ollama")
+    monkeypatch.delenv("TOGETHER_API_KEY", raising=False)
+
+    async def run_main() -> None:
+        app, client = _make_client(tmp_path)
+        async with client:
+            meta = (await client.get("/api/meta")).json()
+            assert meta["has_api_key"] is True
+            assert meta["mock_default"] is False
+            assert meta["defaults"]["provider"] == "ollama"
+            assert meta["defaults"]["input_rate"] == 0.0
+            # Do not start a live Ollama run here — CI has no daemon; readiness is enough.
 
     asyncio.run(run_main())
 

@@ -138,7 +138,9 @@ Schema: `memory/models/`. Ops: `memory/repository/` (incl. `state.py`). Transpor
 
 ## M4 — Vee's Central Decision-Making
 
-`infer_decision` sends the system prompt and the rendered Interaction State to `Qwen/Qwen3.5-9B` once. `accept_model_output` checks the JSON against the Judge–Plan–Say contract. A bad response becomes a clarification with no tool calls. There is no retry. The webhook logs the decision. Telegram still replies with the echo.
+`infer_decision` sends the system prompt and the rendered Interaction State once, then `accept_model_output` checks the JSON against the Judge–Plan–Say contract. A bad response becomes a clarification with no tool calls. There is no retry.
+
+**Provider:** set `INFERENCE_PROVIDER` in `.env` to `together` (cloud) or `ollama` (local). Both use the same OpenAI-compatible chat completions HTTP API over `httpx` (no vendor SDKs). Reasoning / thinking is always off. Together defaults to `Qwen/Qwen3.5-9B`; Ollama defaults to `qwen3.5:9b`. If the app runs in Docker, set `OLLAMA_BASE_URL=http://host.docker.internal:11434` (not `127.0.0.1` — that is the container itself). The Lab can still run Mock fixture experiments without a live backend.
 
 ```bash
 pytest tests/test_llm_contract.py tests/test_llm_infer.py tests/test_telegram_webhook.py

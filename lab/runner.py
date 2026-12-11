@@ -1,15 +1,15 @@
-"""Together inference + sequential experiment runner. Tools are never executed."""
+"""Provider inference + sequential experiment runner. Tools are never executed."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import threading
 import time
 import uuid
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from llm.infer import InferenceError, iter_chat_stream_deltas
 from llm.prompt import SYSTEM_PROMPT
 from lab.repository import calibration as store
 from lab.domain.evaluate import aggregate, evaluate_decision
@@ -19,6 +19,12 @@ from lab.domain.scenario import (
     get_scenario,
     compute_prompt_hash,
     resolve_interaction_state,
+)
+from settings import (
+    check_inference_live_ready,
+    read_inference_model,
+    read_inference_provider,
+    read_together_api_key,
 )
 
 MESSAGE_MAX_LEN = 2000
@@ -33,25 +39,36 @@ DEFAULT_RUNS = 10
 
 
 def _read_env_key() -> str:
-    return (os.getenv("TOGETHER_API_KEY") or "").strip()
+    """Together API key (Lab meta still exposes has_api_key from live-ready)."""
+    return read_together_api_key()
 
 
 def _get_model() -> str:
-    return (os.getenv("TOGETHER_MODEL") or DEFAULT_MODEL).strip()
+    return read_inference_model()
 
 
 def read_public_settings(raw: Dict[str, Any]) -> Dict[str, Any]:
     """Never include secrets."""
+    provider = read_inference_provider()
+    live_ready = check_inference_live_ready()
+    default_input = 0.0 if provider == "ollama" else DEFAULT_INPUT_RATE
+    default_output = 0.0 if provider == "ollama" else DEFAULT_OUTPUT_RATE
     return {
+        "provider": provider,
         "model": raw.get("model") or _get_model(),
         "runs": int(raw.get("runs") or DEFAULT_RUNS),
         "temperature": float(raw.get("temperature") if raw.get("temperature") is not None else 0),
-        "reasoning": bool(raw.get("reasoning")),
+        # Always off on the wire; kept in settings for Lab UI compatibility.
+        "reasoning": False,
         "json_mode": raw.get("json_mode") or "json_object",
         "timeout_s": float(raw.get("timeout_s") or DEFAULT_TIMEOUT_S),
-        "mock": bool(raw.get("mock", not bool(_read_env_key()))),
-        "input_rate": float(raw.get("input_rate") if raw.get("input_rate") is not None else DEFAULT_INPUT_RATE),
-        "output_rate": float(raw.get("output_rate") if raw.get("output_rate") is not None else DEFAULT_OUTPUT_RATE),
+        "mock": bool(raw.get("mock", not live_ready)),
+        "input_rate": float(
+            raw.get("input_rate") if raw.get("input_rate") is not None else default_input
+        ),
+        "output_rate": float(
+            raw.get("output_rate") if raw.get("output_rate") is not None else default_output
+        ),
         "scenario": get_scenario(raw.get("scenario") or DEFAULT_SCENARIO_ID).id,
         "message": _read_optional_message(raw.get("message")),
     }
@@ -116,8 +133,9 @@ class ExperimentManager:
             raise ValueError("runs must be 1–100")
         if settings["json_mode"] not in {"json_object", "json_schema"}:
             raise ValueError("json_mode must be json_object or json_schema")
-        if not settings["mock"] and not _read_env_key():
-            raise ValueError("TOGETHER_API_KEY is required unless mock is enabled")
+        if not settings["mock"]:
+            if read_inference_provider() == "together" and not read_together_api_key():
+                raise ValueError("TOGETHER_API_KEY is required unless mock is enabled")
         if settings.get("message") and len(settings["message"]) > MESSAGE_MAX_LEN:
             raise ValueError(f"message must be {MESSAGE_MAX_LEN} characters or fewer")
 
@@ -258,7 +276,7 @@ class ExperimentManager:
                     handle_delta, self._stop[exp_id], scenario.golden()
                 )
             else:
-                finish_reason, usage = await _run_together_stream(
+                finish_reason, usage = await _run_provider_stream(
                     handle_delta,
                     settings,
                     self._stop[exp_id],
@@ -318,61 +336,42 @@ async def _run_mock_stream(on_delta, stop: asyncio.Event, payload: Dict[str, Any
     return "stop"
 
 
-async def _run_together_stream(
+async def _run_provider_stream(
     on_delta,
     settings: Dict[str, Any],
     stop: asyncio.Event,
     interaction_state: str,
 ) -> tuple[Optional[str], Dict[str, Any]]:
-    """Official Together SDK in a worker thread; chunks hop back via the event loop."""
+    """httpx stream in a worker thread; chunks hop back via the event loop. Reasoning always off."""
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
     timeout = settings["timeout_s"]
+    provider = settings.get("provider") or read_inference_provider()
+    label = "Ollama" if provider == "ollama" else "Together"
 
     def run_worker() -> None:
         usage: Dict[str, Any] = {}
         reason = None
         try:
-            from together import Together
-
-            client = Together(api_key=_read_env_key())
-            # Together 2.9 create() has no stream_options kwarg (that is OpenAI-only).
-            kwargs: Dict[str, Any] = {
-                "model": settings["model"],
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": interaction_state},
-                ],
-                "temperature": settings["temperature"],
-                "stream": True,
-                "response_format": _build_response_format(settings["json_mode"]),
-                "reasoning": {"enabled": bool(settings["reasoning"])},
-                "timeout": timeout,
-            }
-            try:
-                stream = client.chat.completions.create(**kwargs)
-            except TypeError:
-                kwargs.pop("reasoning", None)
-                stream = client.chat.completions.create(**kwargs)
-            for chunk in stream:
+            stream = iter_chat_stream_deltas(
+                interaction_state,
+                timeout_s=timeout,
+                model=settings["model"],
+                temperature=settings["temperature"],
+                response_format=_build_response_format(settings["json_mode"]),
+            )
+            for content, finish_reason, chunk_usage in stream:
                 if stop.is_set():
                     break
-                choice = (chunk.choices or [None])[0]
-                if choice is not None:
-                    delta = getattr(choice, "delta", None)
-                    content = getattr(delta, "content", None) if delta is not None else None
-                    if content:
-                        loop.call_soon_threadsafe(queue.put_nowait, ("delta", content))
-                    reason = getattr(choice, "finish_reason", None) or reason
-                u = getattr(chunk, "usage", None)
-                if u is not None:
-                    prompt = getattr(u, "prompt_tokens", None)
-                    completion = getattr(u, "completion_tokens", None)
-                    usage = {
-                        "input_tokens": prompt if prompt is not None else None,
-                        "output_tokens": completion if completion is not None else None,
-                    }
+                if chunk_usage:
+                    usage = chunk_usage
+                if finish_reason:
+                    reason = finish_reason
+                if content:
+                    loop.call_soon_threadsafe(queue.put_nowait, ("delta", content))
             loop.call_soon_threadsafe(queue.put_nowait, ("done", reason, usage))
+        except InferenceError as exc:
+            loop.call_soon_threadsafe(queue.put_nowait, ("error", str(exc)))
         except Exception as exc:  # noqa: BLE001
             loop.call_soon_threadsafe(queue.put_nowait, ("error", str(exc)))
 
@@ -381,11 +380,11 @@ async def _run_together_stream(
     while True:
         remaining = deadline - time.perf_counter()
         if remaining <= 0:
-            raise TimeoutError(f"Together request exceeded {timeout}s")
+            raise TimeoutError(f"{label} request exceeded {timeout}s")
         try:
             item = await asyncio.wait_for(queue.get(), timeout=remaining)
         except asyncio.TimeoutError as exc:
-            raise TimeoutError(f"Together request exceeded {timeout}s") from exc
+            raise TimeoutError(f"{label} request exceeded {timeout}s") from exc
         kind = item[0]
         if kind == "delta":
             await on_delta(item[1])

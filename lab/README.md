@@ -16,7 +16,7 @@ Python + FastAPI + Postgres (the same database as Vee) + plain HTML, CSS, and Ja
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env     # set LAB_ACCESS_TOKEN, DATABASE_URL, and TOGETHER_API_KEY for live runs
+cp .env.example .env     # set LAB_ACCESS_TOKEN, DATABASE_URL; TOGETHER_API_KEY or INFERENCE_PROVIDER=ollama for live runs
 alembic upgrade head
 ```
 
@@ -70,8 +70,8 @@ One Together call per run. Two fixture packs share the dropdown:
 
 Planned `add_item`, `update_item`, `manage_commitments`, and `search_items` calls are **scored as data and never executed**. A run is **PASS** only if every check is pass/variant. Schema-valid runs at **90%+** that miss a check are **CLOSE**, not FAIL.
 
-- **Mock inference** is used when `TOGETHER_API_KEY` is empty, so you can try the dashboard without spending tokens.
-- Live runs use `Qwen/Qwen3.5-9B`, `temperature=0`, `reasoning.enabled=false`, `response_format=json_object`, streaming.
+- **Mock inference** (Lab UI toggle / golden fixtures) is the default when provider is `together` and `TOGETHER_API_KEY` is empty.
+- Live runs use `INFERENCE_PROVIDER` (`together` or `ollama`) over httpx, `temperature=0`, reasoning/thinking off, JSON response format, streaming.
 - Pricing fields are editable assumptions ($0.17 / $0.25 per million tokens), not invoices.
 - Leaving the app and coming back reconnects to the current experiment; it does not start a new Together job. **Run Again** force-starts a new one. **Stop** prevents further runs.
 - Experiments, and the individual prompt tests inside them, live in Postgres (`prompt_calibration_experiments`, `prompt_calibration_tests`). Export JSON or CSV from the app; both include the Interaction State input context, and CSV includes each check's `expected` and `actual`.

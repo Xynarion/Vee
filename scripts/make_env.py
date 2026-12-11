@@ -57,7 +57,7 @@ ROTATABLE = ("LAB_ACCESS_TOKEN", "TELEGRAM_WEBHOOK_SECRET")
 # Issued by someone else, so we can only ask for them. (key, hidden, what to tell the user)
 ASKED = (
     ("TELEGRAM_BOT_TOKEN", True, "Telegram bot token from @BotFather"),
-    ("TOGETHER_API_KEY", True, "Together API key (empty keeps the Lab on mock inference)"),
+    ("TOGETHER_API_KEY", True, "Together API key (empty keeps Lab on mock when provider is together)"),
     ("WEBHOOK_URL", False, "Public HTTPS origin of your tunnel, no path (for example https://x.ngrok-free.app)"),
 )
 
