@@ -1,12 +1,13 @@
 # Vee Lab
 
-One locked control room for Vee, served on port 8010. It has three apps behind one key deck:
+One locked control room for Vee, served on port 8010. It has three apps behind one key deck, plus Access Bay off the deck:
 
 | Key | App | What it is for |
 |---|---|---|
 | 1 | **Tracer** | See what Vee did with each real message, operation by operation. |
 | 2 | **Calibration Bay** | Run the Together decision benchmark and read the scores. |
-| 3 | **Access Bay** | Token, who is acting, and who holds which role. |
+| 3 | **Memory** | Searchable Progress Memory for the acting user (id, status, title, parent, dates). |
+| — | **Access Bay** | Token, who is acting, and who holds which role. Open from the actor strip or **A**. |
 
 Python + FastAPI + Postgres (the same database as Vee) + plain HTML, CSS, and JavaScript. No Node, no build step.
 
@@ -39,15 +40,16 @@ Open http://127.0.0.1:8010. Compose publishes the Lab on this machine only (`LAB
 
 1. **Airlock.** Enter the token. Wrong tries slow down after the third.
 2. **Status strip** (top, ~40px): the Vee mark, a lock lamp (tooltip only), and the acting user's name with role chips. Click the actor to open Access Bay. The strip does not name the screen.
-3. **Screen** (middle): the display for the selected app. Headers carry only what that screen needs (Tracer: title + Refresh; Calibration Bay: its run strip; Access Bay: title).
-4. **Key deck** (bottom): the three apps in the middle (Tracer, Calibration Bay, Access Bay), plus **Logout** apart at the right in amber. A glowing bar slides to the app you pick.
+3. **Screen** (middle): the display for the selected app. Headers carry only what that screen needs (Tracer: title + Refresh; Calibration Bay: its run strip; Memory: title + Refresh; Access Bay: title).
+4. **Key deck** (bottom): the three deck apps in the middle (Tracer, Calibration Bay, Memory), plus **Logout** apart at the right in amber. A glowing bar slides under the active deck key only (hidden while Access Bay is open).
 
 | Keys | Does |
 |---|---|
-| Left / Right | Move between the three app keys, round and round. The screen follows. Arrows never reach Logout. |
-| 1 / 2 / 3 | Jump straight to an app. |
+| Left / Right | Move between the three deck apps, round and round. The screen follows. Arrows never reach Logout or Access Bay. |
+| 1 / 2 / 3 | Jump straight to a deck app (also works from Access Bay). |
+| A | Open Access Bay (one press; not double-armed like Logout). |
 | L, then L again | Log out. The first press arms it (the Logout key pulses and says "Press L again"). The second press does it. Any other key, or four seconds, cancels it. Holding L down does not count as a second press. |
-| Esc | Leave a text field, or close the X-Ray window first if it is open. |
+| Esc | Leave a text field; close a modal (Memory detail / X-Ray) first if open; from Access Bay, return to the last deck app. |
 
 Arrow keys, digits and L belong to text boxes while you are typing in one. Motion (power-on, flicker) is switched off when your system asks for reduced motion.
 
@@ -96,9 +98,18 @@ The model is sent `llm/prompt.py` unchanged.
 
 Traces are saved by the app, not the Lab, so the Tracer shows real Telegram messages as they happen.
 
+## Memory
+
+Acting user's Progress Memory only (pick another actor in Access Bay to inspect theirs). Tabs switch between **Items** and **Commitments** (recurrence rules). Search by id or title; list pages at 25 (max 50).
+
+- **Items:** full `itm_…` id, status, truncated title, `parent_id` as a link, updated time, plus a **hist** peek. Row click opens a modal with fields, parent/children drill-down, and history.
+- **Commitments:** full `rec_…` id, status, title, pattern summary, `next_due`. Row click opens a field modal.
+
+No editing in v1.
+
 ## Access Bay
 
-Shows the masked token, a searchable floating actor picker, and a paged crew list (search, All/Founders/Developers chips with counts, 25 rows, Show more). List rows carry a masked platform id (`telegram ···4821`); expanding a row (founder only for others) loads the full id. Role edits are staged, reviewed, and applied all-or-nothing with `expected_roles` (409 if stale). An audit table `role_changes` (migration `20261207_0005`) stores ids and roles only; founders can read it under Recent changes.
+Off the deck: open from the actor strip or **A**. Esc returns to the last deck app. Shows the masked token, a searchable floating actor picker, and a paged crew list (search, All/Founders/Developers chips with counts, 25 rows, Show more). List rows carry a masked platform id (`telegram ···4821`); expanding a row (founder only for others) loads the full id. Role edits are staged, reviewed, and applied all-or-nothing with `expected_roles` (409 if stale). An audit table `role_changes` (migration `20261207_0005`) stores ids and roles only; founders can read it under Recent changes.
 
 ## Code layout
 
@@ -111,7 +122,7 @@ lab/
                 scoring/, fixtures/, tracer_cost, tracer_safety
   models/       database tables: calibration.py, tracer.py
   repository/  database reads and writes: calibration.py, tracer_reads.py, tracer_writes.py
-  apps/         app backends: tracer/api.py, access_bay/api.py
+  apps/         app backends: tracer/api.py, access_bay/api.py, memory/api.py
   static/       the front end (see below)
 ```
 
@@ -129,7 +140,7 @@ lab/static/
   fonts/              JetBrains Mono + IBM Plex Sans (WOFF2) and their OFL licence files
 ```
 
-Apps register with `LabShell.register({ id, mount(root), unmount() })` and are listed in the `APPS` constant inside `lab.js`. Draw with the theme's components and tokens; keep app CSS to layout that only that app needs.
+Apps register with `LabShell.register({ id, mount(root), unmount() })`. Deck keys come from `DECK_APPS` (Tracer, Calibration Bay, Memory); Access Bay is registered but opened off-deck. Draw with the theme's components and tokens; keep app CSS to layout that only that app needs.
 
 ## Theme (Night Bridge)
 
@@ -157,8 +168,8 @@ Rules (enforced by `tests/test_lab_theme.py`):
 
 ```bash
 pytest tests/test_lab_contract.py tests/test_lab_evaluate.py tests/test_lab_api.py tests/test_lab_remembering.py \
-       tests/test_lab_auth.py tests/test_calibration_store.py tests/test_traces.py tests/test_roles.py \
-       tests/test_lab_theme.py
+       tests/test_lab_auth.py tests/test_lab_memory.py tests/test_calibration_store.py tests/test_traces.py \
+       tests/test_roles.py tests/test_lab_theme.py
 ```
 
 These need `DATABASE_URL` pointing at a migrated Postgres.

@@ -79,12 +79,13 @@
 (() => {
   "use strict";
 
-  /* The apps, in key order. */
-  const APPS = [
+  /* Deck apps only (max three keys). Access Bay opens from the actor strip or A. */
+  const DECK_APPS = [
     { id: "tracer", label: "Tracer" },
     { id: "calibration_bay", label: "Calibration Bay" },
-    { id: "access_bay", label: "Access Bay" },
+    { id: "memory", label: "Memory" },
   ];
+  const ACCESS_BAY = { id: "access_bay", label: "Access Bay" };
 
   const LS_TOKEN = "vee-lab-token";
   const LS_ACTOR = "vee-lab-actor";
@@ -105,12 +106,14 @@
     token: sessionStorage.getItem(LS_TOKEN) || "",
     actor: null,        // { user_id, label, roles }
     actors: [],         // everyone an actor can be
-    apps: APPS,         // in key order
-    keys: [],           // the app keys in the middle of the deck, one per app
+    apps: DECK_APPS,    // deck keys only (arrows / 1–3)
+    keys: [],           // the app keys in the middle of the deck, one per deck app
     glow: null,         // the bar that slides under the active app key
     logoutKey: null,    // the Logout button, off to the side of the app keys
     logoutTimer: 0,     // set while Logout is armed (waiting for a second L)
-    active: -1,         // index of the app on the screen
+    active: -1,         // index on the deck, or -1 while Access Bay is open
+    lastDeckIndex: 0,   // deck app to restore when leaving Access Bay
+    offDeck: false,     // true while Access Bay fills the screen
     mounted: null,      // the app object currently drawn
     modal: null,
   };
@@ -211,11 +214,8 @@
     el.actorBtn.setAttribute("aria-label", a ? `Acting as ${name}, ${a.roles.join(" and ")}. Open the Access Bay` : "No actor. Open the Access Bay");
   }
 
-  /* The actor in the bar is the way into the Access Bay, where the actor is changed. */
-  el.actorBtn.addEventListener("click", () => {
-    const at = state.apps.findIndex((app) => app.id === "access_bay");
-    if (at >= 0) selectApp(at, { focus: true });
-  });
+  /* The actor in the bar opens Access Bay (off the deck). */
+  el.actorBtn.addEventListener("click", () => { openAccessBay({ focus: true }); });
 
   function setActor(actor) {
     state.actor = actor || null;
@@ -337,12 +337,12 @@
     state.keys = [];
     const side = document.createElement("div"); side.className = "deck-side";       // balances Logout, so the app keys sit in the middle
     const keys = document.createElement("div"); keys.className = "deck-keys"; keys.setAttribute("role", "tablist"); keys.setAttribute("aria-label", "Lab apps");
-    state.apps.forEach((app, i) => {
+    DECK_APPS.forEach((app, i) => {
       const b = document.createElement("button");
       b.className = "key"; b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", "false");
       b.dataset.app = app.id; b.style.setProperty("--i", String(i));
       b.innerHTML = `<i class="led"></i><span class="num">${i + 1}</span><span class="name">${escapeHtml(app.label)}</span>`;
-      b.addEventListener("click", () => selectApp(i, { focus: true }));
+      b.addEventListener("click", () => selectDeckApp(i, { focus: true }));
       keys.appendChild(b); state.keys.push(b);
     });
     state.glow = document.createElement("i"); state.glow.className = "deck-glow"; state.glow.setAttribute("aria-hidden", "true");
@@ -355,7 +355,7 @@
     end.appendChild(out);
     el.deck.append(side, keys, end);
     state.logoutKey = out;
-    el.hintLast.textContent = String(state.apps.length);
+    el.hintLast.textContent = String(DECK_APPS.length);
   }
 
   function focusKey(i) {
@@ -363,13 +363,28 @@
     if (key) key.focus();
   }
 
-  /* The glow bar slides under the active app key. */
+  /* The glow bar slides under the active deck key. Hidden while Access Bay is open. */
   function moveGlow() {
+    if (!state.glow) return;
+    if (state.offDeck || state.active < 0) {
+      state.glow.style.opacity = "0";
+      return;
+    }
     const key = state.keys[state.active];
-    if (!key || !state.glow) return;
+    if (!key) return;
+    state.glow.style.opacity = "1";
     state.glow.style.width = key.offsetWidth + "px";
     state.glow.style.transform = `translate(${key.offsetLeft}px, ${key.offsetTop + key.offsetHeight + 4}px)`;
     if (!state.glow.classList.contains("ready")) requestAnimationFrame(() => state.glow.classList.add("ready"));  // the first placement does not slide in
+  }
+
+  function paintDeckKeys() {
+    state.keys.forEach((k, idx) => {
+      const on = !state.offDeck && idx === state.active;
+      k.classList.toggle("on", on);
+      k.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    moveGlow();
   }
 
   /* Logout from the keyboard takes two separate presses of L. The first arms it, the second does it. */
@@ -405,19 +420,10 @@
     state.mounted = null;
   }
 
-  async function selectApp(i, opts = {}) {
-    if (i < 0 || i >= state.apps.length) return;
-    const app = state.apps[i];
-    if (opts.focus) focusKey(i);
-    if (state.active === i && state.mounted) return;
-    state.active = i;
-    sessionStorage.setItem(SS_APP, app.id);
-    state.keys.forEach((k, idx) => {
-      k.classList.toggle("on", idx === i); k.setAttribute("aria-selected", idx === i ? "true" : "false");
-    });
-    moveGlow();
+  async function mountApp(app) {
     el.live.textContent = app.label + " selected";
     closePopovers();
+    closeModal();
     unmountCurrent();
     el.display.innerHTML = "";
     window.LabTheme.replayClass(el.screen, "flicker");
@@ -434,6 +440,43 @@
     state.mounted = impl;
     try { await impl.mount(root, shell); }
     catch (e) { console.error(e); root.innerHTML = `<div class="empty" style="color:var(--red)">${escapeHtml(app.label)} failed to open: ${escapeHtml(e.message)}</div>`; }
+  }
+
+  async function selectDeckApp(i, opts = {}) {
+    if (i < 0 || i >= DECK_APPS.length) return;
+    const app = DECK_APPS[i];
+    if (opts.focus) focusKey(i);
+    if (!state.offDeck && state.active === i && state.mounted) return;
+    state.offDeck = false;
+    state.active = i;
+    state.lastDeckIndex = i;
+    sessionStorage.setItem(SS_APP, app.id);
+    paintDeckKeys();
+    await mountApp(app);
+  }
+
+  async function openAccessBay(opts = {}) {
+    if (state.offDeck && sessionStorage.getItem(SS_APP) === ACCESS_BAY.id && state.mounted) {
+      if (opts.focus) el.actorBtn.focus();
+      return;
+    }
+    if (!state.offDeck && state.active >= 0) state.lastDeckIndex = state.active;
+    state.offDeck = true;
+    state.active = -1;
+    sessionStorage.setItem(SS_APP, ACCESS_BAY.id);
+    paintDeckKeys();
+    if (opts.focus) el.actorBtn.focus();
+    await mountApp(ACCESS_BAY);
+  }
+
+  function leaveAccessBay() {
+    if (!state.offDeck) return;
+    selectDeckApp(Math.max(0, state.lastDeckIndex), { focus: true });
+  }
+
+  /* Kept for older call sites that still say selectApp(index). */
+  async function selectApp(i, opts = {}) {
+    return selectDeckApp(i, opts);
   }
 
   /* ---------------- modals (X-Ray Chamber and friends) ---------------- */
@@ -705,21 +748,32 @@
       if (e.key === "Escape") { e.target.blur(); }
       return;
     }
+    if (e.key === "Escape" && state.offDeck) {
+      e.preventDefault();
+      leaveAccessBay();
+      return;
+    }
     if (e.key === "l" || e.key === "L") {                   // Logout: one press arms it, a second press does it
       e.preventDefault();
       if (e.repeat) return;                                 // a held key never counts as the second press
       if (state.logoutTimer) logOut(); else armLogout();
       return;
     }
-    if (state.logoutTimer) disarmLogout();                  // any other key cancels it
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {  // arrows move between the app keys only, never to Logout
+    if (e.key === "a" || e.key === "A") {                   // Access Bay (off the deck)
       e.preventDefault();
-      const count = state.apps.length;
-      const from = Math.max(0, state.active);
-      selectApp((from + (e.key === "ArrowRight" ? 1 : count - 1)) % count, { focus: true });   // the display follows the key
+      if (state.logoutTimer) disarmLogout();
+      openAccessBay({ focus: true });
+      return;
+    }
+    if (state.logoutTimer) disarmLogout();                  // any other key cancels it
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {  // arrows move between deck keys only
+      e.preventDefault();
+      const count = DECK_APPS.length;
+      const from = state.offDeck ? state.lastDeckIndex : Math.max(0, state.active);
+      selectDeckApp((from + (e.key === "ArrowRight" ? 1 : count - 1)) % count, { focus: true });
     } else if (/^[1-9]$/.test(e.key)) {
       const n = Number(e.key);
-      if (n <= state.apps.length) { e.preventDefault(); selectApp(n - 1, { focus: true }); }
+      if (n <= DECK_APPS.length) { e.preventDefault(); selectDeckApp(n - 1, { focus: true }); }
     }
   });
 
@@ -733,9 +787,14 @@
     try { await resolveActor(); } catch (e) { if (e.message !== "locked") say("Could not load an actor.", "warn"); return; }
     await loadActorName();
     if (!state.keys.length) buildDeck();
-    const wanted = state.apps.findIndex((a) => a.id === sessionStorage.getItem(SS_APP));
+    const saved = sessionStorage.getItem(SS_APP);
     state.active = -1;
-    selectApp(wanted >= 0 ? wanted : 0, { focus: true });
+    if (saved === ACCESS_BAY.id) {
+      await openAccessBay({ focus: true });
+      return;
+    }
+    const wanted = DECK_APPS.findIndex((a) => a.id === saved);
+    await selectDeckApp(wanted >= 0 ? wanted : 0, { focus: true });
   }
 
   async function boot() {
@@ -757,6 +816,7 @@
     get actors() { return state.actors; },
     get token() { return state.token; },
     setActor, refreshActor, loadActors, loadActorName, readActorName,
+    openAccessBay,
     modal: { open: openModal, close: closeModal, get isOpen() { return !!state.modal; } },
     logOut,
     start: boot,
@@ -1866,6 +1926,635 @@ LabShell.register({
     if (es) { es.close(); es = null; }
     clearInterval(termScrollTimer); termScrollTimer = 0;
     root = null;
+  },
+});
+
+})();
+
+/* ==============================================================================
+   MEMORY
+   Acting user's Progress Memory: searchable table + detail modal.
+   ============================================================================== */
+(() => {
+"use strict";
+
+const { escapeHtml, fmt } = LabShell;
+const PAGE = 25;
+const VIEW_ITEMS = "items";
+const VIEW_COMMITMENTS = "commitments";
+
+let root = null;
+let view = VIEW_ITEMS;
+let rows = [];
+let total = 0;
+let search = "";
+let searchTimer = 0;
+let focusItemId = null;
+let trail = [];
+let histPop = null;
+let histAnchor = null;
+let histPinned = false;
+let histItemId = null;
+let histHoverTimer = 0;
+let histCloseTimer = 0;
+let histTicket = 0;
+const histCache = new Map();
+
+const findInRoot = (sel) => root && root.querySelector(sel);
+const findPopoverRoot = () => document.getElementById("popoverRoot");
+const checkIsItemsView = () => view === VIEW_ITEMS;
+
+const SHELL = `
+<div class="app-head">
+  <h2>Memory</h2>
+  <span class="cap-note">Acting user's Progress Memory</span>
+  <span class="spacer"></span>
+  <button type="button" id="memRefresh">Refresh</button>
+</div>
+<div class="stack">
+  <section class="panel" aria-label="Progress Memory">
+    <div class="tabs">
+      <div class="mem-views" id="memViews" role="tablist" aria-label="Memory table">
+        <button type="button" class="mem-view on" data-view="${VIEW_ITEMS}" role="tab" aria-selected="true">Items</button>
+        <button type="button" class="mem-view" data-view="${VIEW_COMMITMENTS}" role="tab" aria-selected="false">Commitments</button>
+      </div>
+      <span class="cap-note" id="memNote"></span>
+    </div>
+    <div class="mem-tools">
+      <input id="memSearch" type="search" placeholder="Search by id or title" spellcheck="false" aria-label="Search Progress Memory"/>
+    </div>
+    <div class="mem-msg" id="memMsg" role="status"></div>
+    <div class="mem-table-wrap">
+      <table class="mem-table" aria-label="Progress Memory">
+        <thead id="memHead"></thead>
+        <tbody id="memBody"></tbody>
+      </table>
+    </div>
+    <div class="mem-more"><button type="button" id="memMore" hidden>Show more</button><span id="memCount" class="notes"></span></div>
+  </section>
+</div>`;
+
+function showMessage(text, tone) {
+  const m = findInRoot("#memMsg");
+  if (!m) return;
+  m.textContent = text || "";
+  m.className = "mem-msg" + (tone ? " " + tone : "");
+}
+
+function formatWhen(iso) {
+  return fmt.formatTime(iso);
+}
+
+function paintCount() {
+  const note = findInRoot("#memNote");
+  const count = findInRoot("#memCount");
+  const noun = checkIsItemsView() ? "items" : "commitments";
+  if (note) note.textContent = total ? `${total} ${noun}` : "";
+  if (count) count.textContent = rows.length ? `Showing ${rows.length} of ${total}` : "";
+  const more = findInRoot("#memMore");
+  if (more) more.hidden = rows.length >= total;
+}
+
+function paintViews() {
+  const box = findInRoot("#memViews");
+  if (!box) return;
+  [...box.querySelectorAll("[data-view]")].forEach((btn) => {
+    const on = btn.dataset.view === view;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+
+function buildStatusChip(status) {
+  const tone = status === "completed" || status === "active" ? "green"
+    : status === "blocked" || status === "ended" ? "red"
+    : status === "in_progress" ? "cyan"
+    : status === "todo" || status === "paused" ? "amber"
+    : "muted";
+  return `<span class="mem-chip ${tone}">${escapeHtml(status || "—")}</span>`;
+}
+
+function formatPattern(rule) {
+  if (!rule || !rule.pattern) return "—";
+  if (rule.pattern === "weekly_count") return `weekly_count ×${rule.times_per_week || "?"}`;
+  if (rule.pattern === "weekly_days") {
+    const days = (rule.weekdays || []).join(", ") || "—";
+    return `weekly_days ${days}`;
+  }
+  if (rule.pattern === "monthly_day") return `monthly_day ${rule.month_day || "?"}`;
+  return String(rule.pattern);
+}
+
+function readColumnCount() {
+  return checkIsItemsView() ? 6 : 5;
+}
+
+function paintHead() {
+  const head = findInRoot("#memHead");
+  if (!head) return;
+  if (checkIsItemsView()) {
+    head.innerHTML = `<tr>
+      <th scope="col">id</th>
+      <th scope="col">status</th>
+      <th scope="col">title</th>
+      <th scope="col">parent_id</th>
+      <th scope="col">updated</th>
+      <th scope="col" class="mem-hist-col"><span class="sr-only">history</span></th>
+    </tr>`;
+    return;
+  }
+  head.innerHTML = `<tr>
+    <th scope="col">id</th>
+    <th scope="col">status</th>
+    <th scope="col">title</th>
+    <th scope="col">pattern</th>
+    <th scope="col">next_due</th>
+  </tr>`;
+}
+
+function paintItemRows() {
+  return rows.map((item) => {
+    const parent = item.parent_id
+      ? `<button type="button" class="mem-id-link" data-parent="${escapeHtml(item.parent_id)}">${escapeHtml(item.parent_id)}</button>`
+      : `<span class="muted">—</span>`;
+    return `<tr class="mem-row" tabindex="0" data-id="${escapeHtml(item.id)}" aria-label="Open ${escapeHtml(item.id)}">
+      <td class="mono">${escapeHtml(item.id)}</td>
+      <td>${buildStatusChip(item.status)}</td>
+      <td class="mem-title">${escapeHtml(item.title)}</td>
+      <td class="mono">${parent}</td>
+      <td class="mem-when">${escapeHtml(formatWhen(item.updated_at))}</td>
+      <td class="mem-hist-col">
+        <button type="button" class="mem-hist-btn" data-hist="${escapeHtml(item.id)}" aria-label="Show history for ${escapeHtml(item.id)}" title="History">hist</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function paintCommitmentRows() {
+  return rows.map((rule) => `<tr class="mem-row" tabindex="0" data-id="${escapeHtml(rule.id)}" aria-label="Open ${escapeHtml(rule.id)}">
+    <td class="mono">${escapeHtml(rule.id)}</td>
+    <td>${buildStatusChip(rule.status)}</td>
+    <td class="mem-title">${escapeHtml(rule.title)}</td>
+    <td class="mono">${escapeHtml(formatPattern(rule))}</td>
+    <td class="mem-when">${escapeHtml(rule.next_due || "—")}</td>
+  </tr>`).join("");
+}
+
+function paintRows() {
+  const body = findInRoot("#memBody");
+  if (!body) return;
+  paintHead();
+  if (!LabShell.actor) {
+    body.innerHTML = "";
+    return;
+  }
+  if (!rows.length) {
+    const empty = checkIsItemsView()
+      ? (search ? "No items match." : "No items yet.")
+      : (search ? "No commitments match." : "No commitments yet.");
+    body.innerHTML = `<tr><td colspan="${readColumnCount()}" class="empty">${empty}</td></tr>`;
+    return;
+  }
+  body.innerHTML = checkIsItemsView() ? paintItemRows() : paintCommitmentRows();
+  if (focusItemId) {
+    const row = body.querySelector(`[data-id="${CSS.escape(focusItemId)}"]`);
+    if (row) row.focus();
+  }
+}
+
+async function loadPage({ append = false } = {}) {
+  if (!LabShell.actor) {
+    rows = []; total = 0;
+    paintHead();
+    findInRoot("#memBody").innerHTML = `<tr><td colspan="${readColumnCount()}" class="empty">No actor yet. Open the Access Bay and pick who is looking.</td></tr>`;
+    paintCount();
+    return;
+  }
+  showMessage("");
+  const offset = append ? rows.length : 0;
+  const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+  if (search) q.set("search", search);
+  const path = checkIsItemsView() ? "/api/memory/items" : "/api/memory/commitments";
+  try {
+    const res = await LabShell.callApi(path + "?" + q.toString());
+    if (!res.ok) throw new Error(await res.text() || res.statusText);
+    const body = await res.json();
+    const page = checkIsItemsView() ? (body.items || []) : (body.commitments || []);
+    rows = append ? rows.concat(page) : page;
+    total = body.total || 0;
+    if (!append) histCache.clear();
+    paintRows();
+    paintCount();
+  } catch (e) {
+    showMessage(e.message || "Could not load Memory.", "red");
+  }
+}
+
+async function selectView(next) {
+  if (next !== VIEW_ITEMS && next !== VIEW_COMMITMENTS) return;
+  if (view === next) return;
+  closeHistoryPop();
+  LabShell.modal.close();
+  view = next;
+  rows = [];
+  total = 0;
+  focusItemId = null;
+  trail = [];
+  paintViews();
+  await loadPage();
+}
+
+function formatField(label, value) {
+  const shown = value == null || value === "" ? "—" : String(value);
+  return `<div class="mem-kv"><span class="k">${escapeHtml(label)}</span><span class="v mono">${escapeHtml(shown)}</span></div>`;
+}
+
+function buildTrail() {
+  if (trail.length <= 1) return "";
+  return `<div class="mem-trail" aria-label="Visited items">${trail.map((id, i) => {
+    const last = i === trail.length - 1;
+    return last
+      ? `<span class="mono">${escapeHtml(id)}</span>`
+      : `<button type="button" class="mem-id-link" data-trail="${escapeHtml(id)}">${escapeHtml(id)}</button>`;
+  }).join(` <span class="muted">›</span> `)}</div>`;
+}
+
+function buildRelationList(label, items, dataAttr) {
+  if (!items || !items.length) {
+    return `<div class="mem-block"><b class="cap">${escapeHtml(label)}</b><p class="notes">None.</p></div>`;
+  }
+  const rowsHtml = items.map((it) => `
+    <button type="button" class="mem-rel" data-${dataAttr}="${escapeHtml(it.id)}">
+      <span class="mono">${escapeHtml(it.id)}</span>
+      ${buildStatusChip(it.status)}
+      <span class="mem-title">${escapeHtml(it.title)}</span>
+    </button>`).join("");
+  return `<div class="mem-block"><b class="cap">${escapeHtml(label)}</b><div class="mem-rel-list">${rowsHtml}</div></div>`;
+}
+
+function formatHistoryNote(h) {
+  if (!h.changes) return "";
+  if (typeof h.changes.status !== "undefined") return `status → ${h.changes.status}`;
+  return JSON.stringify(h.changes);
+}
+
+function buildHistoryLines(history) {
+  if (!history || !history.length) {
+    return `<p class="notes">No history rows.</p>`;
+  }
+  return history.map((h) => {
+    const note = formatHistoryNote(h);
+    return `<div class="mem-hist-line">
+      <span class="mem-when">${escapeHtml(formatWhen(h.created_at))}</span>
+      <span class="mem-chip muted">${escapeHtml(h.kind)}</span>
+      <span class="muted">${escapeHtml(h.source || "")}</span>
+      ${note ? `<span class="mem-changes">${escapeHtml(note)}</span>` : ""}
+      ${h.message_id ? `<span class="mono">${escapeHtml(h.message_id)}</span>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function buildHistory(history) {
+  return `<div class="mem-block"><b class="cap">History</b><div class="mem-hist">${buildHistoryLines(history)}</div></div>`;
+}
+
+function closeHistoryPop() {
+  clearTimeout(histHoverTimer);
+  clearTimeout(histCloseTimer);
+  histTicket += 1;
+  if (histPop) histPop.remove();
+  histPop = null;
+  histAnchor = null;
+  histPinned = false;
+  histItemId = null;
+  document.removeEventListener("pointerdown", handleHistoryOutside, true);
+  window.removeEventListener("resize", placeHistoryPop);
+  window.removeEventListener("scroll", placeHistoryPop, true);
+}
+
+function placeHistoryPop() {
+  if (!histPop || !histAnchor || !histAnchor.isConnected) return;
+  const r = histAnchor.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const vh = window.innerHeight;
+  const deck = document.getElementById("deck");
+  const deckTop = (deck && deck.getBoundingClientRect().top) || vh;
+  const width = Math.min(420, vw - 16);
+  const below = Math.max(0, Math.min(deckTop, vh) - r.bottom - 12);
+  const above = r.top - 10;
+  const up = below < 180 && above > below;
+  histPop.style.width = width + "px";
+  histPop.style.left = Math.max(8, Math.min(r.right - width, vw - width - 8)) + "px";
+  histPop.style.maxHeight = Math.max(120, Math.min(320, up ? above : below)) + "px";
+  histPop.classList.toggle("up", up);
+  if (up) {
+    histPop.style.top = "auto";
+    histPop.style.bottom = (vh - r.top + 6) + "px";
+  } else {
+    histPop.style.bottom = "auto";
+    histPop.style.top = (r.bottom + 6) + "px";
+  }
+}
+
+function handleHistoryOutside(e) {
+  if (!histPop) return;
+  if (histPop.contains(e.target)) return;
+  if (histAnchor && histAnchor.contains(e.target)) return;
+  closeHistoryPop();
+}
+
+function paintHistoryPop(itemId, history, { loading = false, failed = "" } = {}) {
+  if (!histPop) return;
+  const head = histPop.querySelector(".mem-hist-pop-head");
+  const body = histPop.querySelector(".mem-hist-pop-body");
+  if (head) head.innerHTML = `<span class="cap">History</span><span class="mono">${escapeHtml(itemId)}</span>`;
+  if (!body) return;
+  if (loading) {
+    body.innerHTML = `<p class="notes">Loading…</p>`;
+    return;
+  }
+  if (failed) {
+    body.innerHTML = `<p class="notes mem-hist-pop-err">${escapeHtml(failed)}</p>`;
+    return;
+  }
+  body.innerHTML = `<div class="mem-hist">${buildHistoryLines(history)}</div>`;
+}
+
+async function fetchItemHistory(itemId) {
+  if (histCache.has(itemId)) return histCache.get(itemId);
+  const res = await LabShell.callApi("/api/memory/items/" + encodeURIComponent(itemId));
+  if (!res.ok) throw new Error(res.status === 404 ? "Item not found" : (await res.text() || res.statusText));
+  const detail = await res.json();
+  const history = detail.history || [];
+  histCache.set(itemId, history);
+  return history;
+}
+
+async function openHistoryPeek(btn, { pin = false } = {}) {
+  const itemId = btn && btn.dataset.hist;
+  if (!itemId || !LabShell.actor) return;
+  clearTimeout(histCloseTimer);
+  clearTimeout(histHoverTimer);
+  const host = findPopoverRoot();
+  if (!host) return;
+  if (histPop && histItemId === itemId) {
+    if (pin) histPinned = true;
+    placeHistoryPop();
+    return;
+  }
+  closeHistoryPop();
+  histPinned = !!pin;
+  histItemId = itemId;
+  histAnchor = btn;
+  histPop = document.createElement("div");
+  histPop.className = "mem-hist-pop";
+  histPop.setAttribute("role", "dialog");
+  histPop.setAttribute("aria-label", `History for ${itemId}`);
+  histPop.innerHTML = `<div class="mem-hist-pop-head"></div><div class="mem-hist-pop-body"></div>`;
+  histPop.addEventListener("pointerenter", () => clearTimeout(histCloseTimer));
+  histPop.addEventListener("pointerleave", () => {
+    if (!histPinned) scheduleCloseHistoryPop();
+  });
+  host.appendChild(histPop);
+  paintHistoryPop(itemId, [], { loading: true });
+  placeHistoryPop();
+  document.addEventListener("pointerdown", handleHistoryOutside, true);
+  window.addEventListener("resize", placeHistoryPop);
+  window.addEventListener("scroll", placeHistoryPop, true);
+  const ticket = ++histTicket;
+  try {
+    const history = await fetchItemHistory(itemId);
+    if (ticket !== histTicket || !histPop || histItemId !== itemId) return;
+    paintHistoryPop(itemId, history);
+    placeHistoryPop();
+  } catch (e) {
+    if (ticket !== histTicket || !histPop || histItemId !== itemId) return;
+    paintHistoryPop(itemId, [], { failed: e.message || "Could not load history." });
+  }
+}
+
+function scheduleCloseHistoryPop() {
+  clearTimeout(histCloseTimer);
+  histCloseTimer = setTimeout(() => {
+    if (!histPinned) closeHistoryPop();
+  }, 160);
+}
+
+function scheduleOpenHistoryPeek(btn) {
+  clearTimeout(histHoverTimer);
+  clearTimeout(histCloseTimer);
+  histHoverTimer = setTimeout(() => openHistoryPeek(btn), 220);
+}
+
+async function openItemDetail(itemId, { pushTrail = true } = {}) {
+  if (!LabShell.actor || !itemId) return;
+  focusItemId = itemId;
+  try {
+    const res = await LabShell.callApi("/api/memory/items/" + encodeURIComponent(itemId));
+    if (!res.ok) throw new Error(res.status === 404 ? "Item not found" : (await res.text() || res.statusText));
+    const detail = await res.json();
+    const item = detail.item || {};
+    if (pushTrail) {
+      if (trail[trail.length - 1] !== item.id) trail = trail.concat([item.id]);
+    } else {
+      const at = trail.lastIndexOf(item.id);
+      trail = at >= 0 ? trail.slice(0, at + 1) : [item.id];
+    }
+    const body = document.createElement("div");
+    body.className = "mem-detail";
+    body.innerHTML = `
+      ${buildTrail()}
+      <div class="mem-block">
+        <b class="cap">Item</b>
+        <div class="mem-fields">
+          ${formatField("id", item.id)}
+          ${formatField("type", item.type)}
+          ${formatField("status", item.status)}
+          ${formatField("title", item.title)}
+          ${formatField("parent_id", item.parent_id)}
+          ${formatField("start_at", item.start_at)}
+          ${formatField("due_at", item.due_at)}
+          ${formatField("end_at", item.end_at)}
+          ${formatField("recurrence_rule_id", item.recurrence_rule_id)}
+          ${formatField("work_mode", item.work_mode)}
+          ${formatField("occurrence_key", item.occurrence_key)}
+          ${formatField("created_at", item.created_at)}
+          ${formatField("updated_at", item.updated_at)}
+        </div>
+      </div>
+      ${detail.parent
+        ? buildRelationList("Parent", [detail.parent], "nav")
+        : `<div class="mem-block"><b class="cap">Parent</b><p class="notes">None.</p></div>`}
+      ${buildRelationList("Children", detail.children || [], "nav")}
+      ${buildHistory(detail.history || [])}
+    `;
+    body.addEventListener("click", (e) => {
+      const trailBtn = e.target.closest("[data-trail]");
+      if (trailBtn) {
+        e.preventDefault();
+        openItemDetail(trailBtn.dataset.trail, { pushTrail: false });
+        return;
+      }
+      const nav = e.target.closest("[data-nav]");
+      if (nav) {
+        e.preventDefault();
+        openItemDetail(nav.dataset.nav, { pushTrail: true });
+      }
+    });
+    LabShell.modal.open({
+      title: `Memory · ${item.id}`,
+      body,
+      handleClose: () => {
+        const row = root && root.querySelector(`[data-id="${CSS.escape(focusItemId || "")}"]`);
+        if (row) row.focus();
+      },
+    });
+  } catch (e) {
+    showMessage(e.message || "Could not open item.", "red");
+  }
+}
+
+async function openCommitmentDetail(ruleId) {
+  if (!LabShell.actor || !ruleId) return;
+  focusItemId = ruleId;
+  try {
+    const res = await LabShell.callApi("/api/memory/commitments/" + encodeURIComponent(ruleId));
+    if (!res.ok) throw new Error(res.status === 404 ? "Commitment not found" : (await res.text() || res.statusText));
+    const detail = await res.json();
+    const rule = detail.commitment || {};
+    const body = document.createElement("div");
+    body.className = "mem-detail";
+    body.innerHTML = `
+      <div class="mem-block">
+        <b class="cap">Commitment</b>
+        <div class="mem-fields">
+          ${formatField("id", rule.id)}
+          ${formatField("type", rule.type)}
+          ${formatField("status", rule.status)}
+          ${formatField("title", rule.title)}
+          ${formatField("pattern", formatPattern(rule))}
+          ${formatField("times_per_week", rule.times_per_week)}
+          ${formatField("weekdays", (rule.weekdays || []).join(", "))}
+          ${formatField("month_day", rule.month_day)}
+          ${formatField("start_time", rule.start_time)}
+          ${formatField("duration_minutes", rule.duration_minutes)}
+          ${formatField("start_date", rule.start_date)}
+          ${formatField("end_date", rule.end_date)}
+          ${formatField("next_due", rule.next_due)}
+          ${formatField("work_mode", rule.work_mode)}
+          ${formatField("description", rule.description)}
+          ${formatField("created_at", rule.created_at)}
+          ${formatField("updated_at", rule.updated_at)}
+        </div>
+      </div>
+    `;
+    LabShell.modal.open({
+      title: `Memory · ${rule.id}`,
+      body,
+      handleClose: () => {
+        const row = root && root.querySelector(`[data-id="${CSS.escape(focusItemId || "")}"]`);
+        if (row) row.focus();
+      },
+    });
+  } catch (e) {
+    showMessage(e.message || "Could not open commitment.", "red");
+  }
+}
+
+async function openRowDetail(id) {
+  if (checkIsItemsView()) return openItemDetail(id, { pushTrail: true });
+  return openCommitmentDetail(id);
+}
+
+LabShell.register({
+  id: "memory",
+  async mount(container) {
+    root = container;
+    root.innerHTML = SHELL;
+    view = VIEW_ITEMS;
+    rows = []; total = 0; search = ""; trail = []; focusItemId = null;
+    histCache.clear();
+    closeHistoryPop();
+    paintViews();
+    findInRoot("#memViews").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-view]");
+      if (!btn) return;
+      selectView(btn.dataset.view);
+    });
+    findInRoot("#memSearch").addEventListener("input", (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        search = e.target.value.trim();
+        loadPage();
+      }, 250);
+    });
+    findInRoot("#memRefresh").addEventListener("click", () => loadPage());
+    findInRoot("#memMore").addEventListener("click", () => loadPage({ append: true }));
+    findInRoot("#memBody").addEventListener("click", (e) => {
+      const histBtn = e.target.closest("[data-hist]");
+      if (histBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!checkIsItemsView()) return;
+        openHistoryPeek(histBtn, { pin: true });
+        return;
+      }
+      const parent = e.target.closest("[data-parent]");
+      if (parent) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeHistoryPop();
+        trail = [];
+        openItemDetail(parent.dataset.parent, { pushTrail: true });
+        return;
+      }
+      const row = e.target.closest(".mem-row[data-id]");
+      if (row) {
+        closeHistoryPop();
+        trail = [];
+        openRowDetail(row.dataset.id);
+      }
+    });
+    findInRoot("#memBody").addEventListener("pointerover", (e) => {
+      if (!checkIsItemsView()) return;
+      const histBtn = e.target.closest("[data-hist]");
+      if (!histBtn || !findInRoot("#memBody").contains(histBtn)) return;
+      if (e.relatedTarget && histBtn.contains(e.relatedTarget)) return;
+      scheduleOpenHistoryPeek(histBtn);
+    });
+    findInRoot("#memBody").addEventListener("pointerout", (e) => {
+      const histBtn = e.target.closest("[data-hist]");
+      if (!histBtn) return;
+      if (e.relatedTarget && (histBtn.contains(e.relatedTarget) || (histPop && histPop.contains(e.relatedTarget)))) return;
+      clearTimeout(histHoverTimer);
+      if (!histPinned) scheduleCloseHistoryPop();
+    });
+    findInRoot("#memBody").addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && histPop) {
+        e.preventDefault();
+        closeHistoryPop();
+        return;
+      }
+      if (e.key !== "Enter") return;
+      if (e.target.closest("[data-hist]")) return;
+      const row = e.target.closest(".mem-row[data-id]");
+      if (!row) return;
+      e.preventDefault();
+      closeHistoryPop();
+      trail = [];
+      openRowDetail(row.dataset.id);
+    });
+    await loadPage();
+  },
+  unmount() {
+    clearTimeout(searchTimer);
+    closeHistoryPop();
+    histCache.clear();
+    LabShell.modal.close();
+    root = null;
+    rows = [];
+    trail = [];
+    view = VIEW_ITEMS;
   },
 });
 

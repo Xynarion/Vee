@@ -479,13 +479,18 @@ def test_an_experiment_remembers_who_started_it(client: TestClient) -> None:
 def test_there_is_one_page_one_stylesheet_and_one_script_with_the_apps_in_key_order() -> None:
     assert (STATIC / "index.html").is_file()
     script = (STATIC / "lab.js").read_text()
-    apps = re.search(r"const APPS = \[(.*?)\];", script, re.S)
-    assert apps, "lab.js needs its APPS list"
-    assert re.findall(r'id: "(\w+)"', apps.group(1)) == ["tracer", "calibration_bay", "access_bay"]
-    for app_id in ["tracer", "calibration_bay", "access_bay"]:
+    deck = re.search(r"const DECK_APPS = \[(.*?)\];", script, re.S)
+    assert deck, "lab.js needs its DECK_APPS list"
+    assert re.findall(r'id: "(\w+)"', deck.group(1)) == ["tracer", "calibration_bay", "memory"]
+    assert 'ACCESS_BAY = { id: "access_bay"' in script or "id: \"access_bay\"" in script
+    for app_id in ["tracer", "calibration_bay", "memory", "access_bay"]:
         assert re.search(rf'register\(\{{\s*id:\s*"{app_id}"', script), f"{app_id} never registers itself"
+    assert re.search(r'key === "a" \|\| e\.key === "A"', script), "A should open Access Bay"
+    assert "openAccessBay" in script and "leaveAccessBay" in script
     pages = [p for p in STATIC.rglob("*.html")]
     assert pages == [STATIC / "index.html"]  # no app has its own page
+    hints = (STATIC / "index.html").read_text()
+    assert "<kbd>A</kbd> access" in hints
 
 
 def test_static_files_are_rechecked_every_time_so_an_edit_is_never_stale(client: TestClient) -> None:

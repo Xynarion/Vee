@@ -171,7 +171,7 @@ body {
 .display .field { display: grid; gap: 6px; color: var(--cyan); }
 .display .field.wide { grid-column: span 2; min-width: 180px; }
 .display .field input, .display .field select, .display textarea,
-.combo-input, .airlock input, .app-access_bay .ab-tools input {
+.combo-input, .airlock input, .app-access_bay .ab-tools input, .app-memory .mem-tools input {
   width: 100%; background: var(--glass-fill); color: var(--text);
   border: 1px solid var(--glass-edge); border-radius: var(--glass-radius);
   padding: 9px 11px; font-size: var(--fs-body); letter-spacing: .02em; text-transform: none; outline: none;
@@ -181,14 +181,14 @@ body {
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .display .field input, .display .field select, .display textarea,
-  .combo-input, .airlock input, .app-access_bay .ab-tools input,
+  .combo-input, .airlock input, .app-access_bay .ab-tools input, .app-memory .mem-tools input,
   .display button, .airlock button, .modal button, .combo-more, .ab-filter, .role-toggle {
     background: var(--panel-2);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   .display .field input, .display .field select, .display textarea,
-  .combo-input, .airlock input, .app-access_bay .ab-tools input,
+  .combo-input, .airlock input, .app-access_bay .ab-tools input, .app-memory .mem-tools input,
   .display button, .airlock button, .modal button, .combo-more, .ab-filter, .role-toggle {
     backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--panel-2);
   }
@@ -206,11 +206,11 @@ body {
 .display .field.select { position: relative; }
 .display .field.select::after { content: "▾"; position: absolute; right: 10px; bottom: 9px; color: var(--cyan); pointer-events: none; font-size: 12px; }
 .display .field input:hover, .display .field select:hover, .display textarea:hover,
-.combo-input:hover, .airlock input:hover, .app-access_bay .ab-tools input:hover {
+.combo-input:hover, .airlock input:hover, .app-access_bay .ab-tools input:hover, .app-memory .mem-tools input:hover {
   background: var(--glass-fill-hover); border-color: var(--cyan);
 }
 .display .field input:focus, .display .field select:focus, .display textarea:focus,
-.combo-input:focus, .airlock input:focus, .app-access_bay .ab-tools input:focus {
+.combo-input:focus, .airlock input:focus, .app-access_bay .ab-tools input:focus, .app-memory .mem-tools input:focus {
   border-color: var(--cyan); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cyan) 45%, transparent);
 }
 .display textarea { font-family: var(--mono); line-height: 1.5; }
@@ -1177,4 +1177,136 @@ body {
 @media (max-width: 560px) {
   .app-overwatch .ow-stage { min-height: 52vh; }
   .app-overwatch .ow-tag { max-width: 150px; }
+}
+
+/* Memory: acting user's Progress Memory table + detail modal */
+.app-memory .cap { padding: 8px 10px; color: var(--muted); letter-spacing: .14em; text-transform: uppercase; font-size: var(--fs-label); }
+.app-memory .cap-note { padding: 8px 4px; color: var(--cyan); letter-spacing: .14em; font-size: var(--fs-label); text-transform: uppercase; }
+.app-memory .mem-views { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 4px 0; }
+.app-memory .mem-view {
+  padding: 6px 11px; letter-spacing: .08em; text-transform: uppercase; font-size: var(--fs-label);
+}
+.app-memory .mem-view.on { color: var(--cyan); border-color: var(--cyan-line); background: var(--cyan-wash); }
+.app-memory .mem-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.app-memory .mem-tools input { min-width: 220px; flex: 1; }
+.app-memory .mem-msg { min-height: 0; padding: 0 14px; font-size: var(--fs-small); letter-spacing: .06em; }
+.app-memory .mem-msg:not(:empty) { padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.app-memory .mem-msg.red { color: var(--red); }
+.app-memory .mem-more { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.app-memory .notes { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.app-memory .mem-table-wrap { overflow: auto; max-height: min(62vh, 720px); }
+.app-memory .mem-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.app-memory .mem-table th {
+  position: sticky; top: 0; z-index: 1;
+  text-align: left; padding: 8px 12px; color: var(--muted);
+  letter-spacing: .12em; text-transform: uppercase; font-size: var(--fs-label);
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.app-memory .mem-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.app-memory .mem-row { cursor: pointer; }
+.app-memory .mem-row:hover, .app-memory .mem-row:focus { background: color-mix(in srgb, var(--cyan) 6%, transparent); outline: none; }
+.app-memory .mem-row:focus-visible { box-shadow: inset 0 0 0 1px var(--cyan); }
+.app-memory .mono { font-family: var(--mono); letter-spacing: .02em; color: var(--cyan); overflow-wrap: anywhere; }
+.app-memory .mem-title { color: var(--text); max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-memory .mem-when { color: var(--muted); white-space: nowrap; }
+.app-memory .muted { color: var(--muted); }
+.app-memory .mem-chip {
+  display: inline-block; padding: 2px 7px; border: 1px solid var(--line);
+  font-size: var(--fs-label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+}
+.app-memory .mem-chip.cyan { color: var(--cyan); border-color: var(--cyan-line); background: var(--cyan-wash); }
+.app-memory .mem-chip.amber { color: var(--amber); border-color: var(--amber-line); background: var(--amber-wash); }
+.app-memory .mem-chip.green { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, transparent); }
+.app-memory .mem-chip.red { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+.app-memory .mem-id-link {
+  background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
+  font: inherit; font-family: var(--mono); color: var(--cyan); text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.app-memory .mem-id-link:hover { color: var(--text); }
+.app-memory .mem-hist-col { width: 1%; white-space: nowrap; text-align: right; padding-left: 4px; padding-right: 10px; }
+.app-memory .mem-hist-btn {
+  opacity: 0.45; padding: 3px 8px; font-size: var(--fs-label); letter-spacing: .12em;
+  text-transform: uppercase; color: var(--muted); border-color: var(--line);
+}
+.app-memory .mem-row:hover .mem-hist-btn,
+.app-memory .mem-row:focus-within .mem-hist-btn,
+.app-memory .mem-hist-btn:focus-visible,
+.app-memory .mem-hist-btn:hover {
+  opacity: 1; color: var(--cyan); border-color: var(--cyan-line);
+}
+
+.mem-hist-pop {
+  position: fixed; z-index: 40; pointer-events: auto;
+  display: grid; grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid var(--glass-edge); border-radius: var(--glass-radius);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--bg) 70%, transparent), inset 0 1px 0 var(--glass-shine);
+  backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur));
+  overflow: hidden;
+}
+.mem-hist-pop-head {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline;
+  padding: 10px 12px; border-bottom: 1px solid var(--line);
+}
+.mem-hist-pop-head .cap {
+  color: var(--muted); letter-spacing: .14em; text-transform: uppercase; font-size: var(--fs-label);
+}
+.mem-hist-pop-head .mono { font-family: var(--mono); color: var(--cyan); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.mem-hist-pop-body { overflow: auto; padding: 10px 12px; }
+.mem-hist-pop .mem-hist { display: grid; gap: 8px; }
+.mem-hist-pop .mem-hist-line {
+  display: grid; gap: 4px; padding: 8px 0;
+  border-bottom: 1px solid var(--line); font-size: var(--fs-small);
+}
+.mem-hist-pop .mem-hist-line:last-child { border-bottom: 0; padding-bottom: 0; }
+.mem-hist-pop .mem-hist-line:first-child { padding-top: 0; }
+.mem-hist-pop .mem-when { color: var(--muted); white-space: nowrap; }
+.mem-hist-pop .mem-chip {
+  display: inline-block; padding: 2px 7px; border: 1px solid var(--line);
+  font-size: var(--fs-label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+  width: fit-content;
+}
+.mem-hist-pop .muted { color: var(--muted); }
+.mem-hist-pop .mem-changes { color: var(--text); font-family: var(--mono); font-size: var(--fs-label); overflow-wrap: anywhere; }
+.mem-hist-pop .mono { font-family: var(--mono); color: var(--cyan); overflow-wrap: anywhere; }
+.mem-hist-pop .notes { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.mem-hist-pop-err { color: var(--red); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .mem-hist-pop { background: var(--panel-2); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mem-hist-pop { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--panel-2); }
+}
+
+.modal .mem-detail { display: grid; gap: 16px; }
+.modal .mem-trail { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-small); }
+.modal .mem-block { display: grid; gap: 8px; }
+.modal .mem-fields { display: grid; gap: 6px; }
+.modal .mem-kv { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px; font-size: var(--fs-small); }
+.modal .mem-kv .k { color: var(--muted); letter-spacing: .1em; text-transform: uppercase; font-size: var(--fs-label); }
+.modal .mem-kv .v { color: var(--text); overflow-wrap: anywhere; }
+.modal .mem-rel-list { display: grid; gap: 6px; }
+.modal .mem-rel {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; text-align: left;
+  width: 100%; padding: 8px 10px; cursor: pointer;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 80%, transparent);
+  color: var(--text); font: inherit;
+}
+.modal .mem-rel:hover { border-color: var(--cyan); }
+.modal .mem-hist { display: grid; gap: 8px; }
+.modal .mem-hist-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: var(--fs-small); }
+.modal .mem-changes { color: var(--muted); font-size: var(--fs-label); overflow-wrap: anywhere; }
+.modal .mem-id-link {
+  background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
+  font: inherit; font-family: var(--mono); color: var(--cyan); text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .app-memory .mem-title { max-width: 22ch; }
+}
+@media (max-width: 560px) {
+  .app-memory .mem-tools input { width: 100%; min-width: 0; }
+  .modal .mem-kv { grid-template-columns: 1fr; gap: 2px; }
 }
