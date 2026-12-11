@@ -28,6 +28,11 @@ MAX_PAGE_SIZE = 50
 MAX_ROLE_CHANGES = 100
 
 
+def list_founder_user_ids(db) -> set[str]:
+    """Every user who currently holds founder. Tests may stub this on a shared database."""
+    return set(db.scalars(select(UserRole.user_id).where(UserRole.role == "founder")).all())
+
+
 class RolesBody(BaseModel):
     roles: List[str]
 
@@ -385,7 +390,7 @@ def _apply_role_changes(db, actor: Actor, changes: Sequence[RoleChangeItem]) -> 
             raise HTTPException(409, "Roles changed since you loaded them. Refresh and try again.")
 
     # After the batch, at least one founder must remain across the whole company.
-    all_founder_ids = set(db.scalars(select(UserRole.user_id).where(UserRole.role == "founder")).all())
+    all_founder_ids = list_founder_user_ids(db)
     for change in changes:
         if "founder" in change.expected_roles:
             all_founder_ids.discard(change.user_id)

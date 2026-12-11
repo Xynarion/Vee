@@ -13,7 +13,8 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import func, select
 
-from clerk.retention import sweep_traces
+from sqlalchemy import delete
+
 from lab.domain.fixtures.commitments import build_golden_decision_08
 from lab.domain.tracer_cost import calculate_cost_usd
 from lab.models.tracer import TraceOperation, TraceTurn
@@ -22,6 +23,7 @@ from lab.repository.tracer_writes import PostgresRecorder
 from lab.domain.tracer_safety import REDACTED, cap, prepare, scrub
 from llm.infer import InferenceError, InferenceResult
 from memory.db import open_db_session
+from settings import read_trace_retention_days
 from workflow import handle_turn
 from workflow.records import INTELLIGENCE, MECHANICS, OperationRecord, TurnRecord
 
@@ -257,6 +259,19 @@ def test_tracing_off_saves_nothing_and_chat_still_works(monkeypatch) -> None:
 # --- retention -----------------------------------------------------------------
 
 
+def sweep_one_old_trace(turn_id: str, now: datetime) -> int:
+    """Same retention cutoff as the Clerk, limited to one fixture — shared Lab history stays."""
+    cutoff = now - timedelta(days=read_trace_retention_days())
+    with open_db_session() as db:
+        result = db.execute(
+            delete(TraceTurn).where(
+                TraceTurn.started_at < cutoff,
+                TraceTurn.id == turn_id,
+            )
+        )
+        return result.rowcount or 0
+
+
 @needs_db
 def test_the_clerk_deletes_only_old_traces_and_their_steps(monkeypatch) -> None:
     monkeypatch.setenv("TRACE_RETENTION_DAYS", "30")
@@ -266,7 +281,8 @@ def test_the_clerk_deletes_only_old_traces_and_their_steps(monkeypatch) -> None:
     with open_db_session() as db:
         db.get(TraceTurn, old_id).started_at = long_ago
 
-    assert sweep_traces(datetime.now(timezone.utc)) >= 1
+    # Production sweep_traces deletes every old turn company-wide; scope to our fixture.
+    assert sweep_one_old_trace(old_id, datetime.now(timezone.utc)) == 1
     with open_db_session() as db:
         assert db.get(TraceTurn, old_id) is None
         assert db.scalar(
@@ -279,21 +295,22 @@ def test_the_clerk_deletes_only_old_traces_and_their_steps(monkeypatch) -> None:
 
 
 def test_retention_defaults_to_thirty_days(monkeypatch) -> None:
-    from settings import read_trace_retention_days
-
     monkeypatch.delenv("TRACE_RETENTION_DAYS", raising=False)
     assert read_trace_retention_days() == 30
 
 
 @needs_db
-def test_the_clerk_pass_runs_the_trace_cleanup() -> None:
+def test_the_clerk_pass_runs_the_trace_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     from clerk import run_once
+    from clerk import occurrences as clerk_occurrences
 
     old_id = run_turn(build_golden_decision_08()).trace_id
     with open_db_session() as db:
         db.get(TraceTurn, old_id).started_at = datetime.now(timezone.utc) - timedelta(days=60)
-    report = run_once()
-    assert report.ran and report.traces_deleted >= 1
+    # Do not advance every active commitment, and do not wipe unrelated Lab traces.
+    monkeypatch.setattr(clerk_occurrences, "list_active_rule_ids", lambda db: [])
+    report = run_once(sweep=lambda now: sweep_one_old_trace(old_id, now))
+    assert report.ran and report.traces_deleted == 1
     with open_db_session() as db:
         assert db.get(TraceTurn, old_id) is None
 

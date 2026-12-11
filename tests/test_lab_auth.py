@@ -19,7 +19,6 @@ from lab.domain.fixtures.commitments import build_golden_decision_08
 from lab.repository.tracer_writes import PostgresRecorder
 from llm.infer import InferenceResult
 from memory.db import open_db_session
-from memory.models import User
 from memory.repository.users import get_roles, set_roles
 from tests.users import make_fresh_platform_user_id, test_turn
 from unittest.mock import patch
@@ -334,27 +333,20 @@ def test_bulk_role_edits_are_all_or_nothing_and_leave_an_audit_row(client: TestC
     assert client.get("/api/crew/changes", headers=make_actor(developer)).status_code == 403
 
 
-def test_the_last_founder_cannot_be_removed(client: TestClient) -> None:
+def test_the_last_founder_cannot_be_removed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse demoting the last founder — without stripping real founders in the shared DB."""
+    from lab.apps.access_bay import api as access_api
+
     sole = create_user(["founder"])
+    monkeypatch.setattr(access_api, "list_founder_user_ids", lambda db: {sole})
+    response = client.put(
+        f"/api/crew/{sole}/roles", json={"roles": ["developer"]}, headers=make_actor(sole)
+    )
+    assert response.status_code == 409
     with open_db_session() as db:
-        before = {
-            user_id: get_roles(db, user_id)
-            for user_id in db.scalars(select(User.id)).all()
-        }
-        for user_id in before:
-            if user_id != sole:
-                set_roles(db, user_id, ["developer"])
-    try:
-        response = client.put(
-            f"/api/crew/{sole}/roles", json={"roles": ["developer"]}, headers=make_actor(sole)
-        )
-        assert response.status_code == 409
-        with open_db_session() as db:
-            assert get_roles(db, sole) == ["founder"]
-    finally:
-        with open_db_session() as db:
-            for user_id, roles in before.items():
-                set_roles(db, user_id, roles)
+        assert get_roles(db, sole) == ["founder"]
 
 
 # --- tracer scoping ------------------------------------------------------------
