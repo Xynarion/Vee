@@ -148,6 +148,14 @@ def create() -> None:
         port=values.get("POSTGRES_PORT", "5432"),
         db=values.get("POSTGRES_DB", "memory"),
     )
+    if "TEST_DATABASE_URL" in values:
+        values["TEST_DATABASE_URL"] = (
+            "postgresql+psycopg://{user}:{pw}@127.0.0.1:{port}/progress_memory_test".format(
+                user=values.get("POSTGRES_USER", "memory"),
+                pw=values["POSTGRES_PASSWORD"],
+                port=values.get("POSTGRES_PORT", "5432"),
+            )
+        )
 
     out: List[str] = []
     for row in template:
@@ -159,6 +167,8 @@ def create() -> None:
     for key in GENERATED:
         print(f"  {key}")
     print("  DATABASE_URL (built from the new database password)")
+    if "TEST_DATABASE_URL" in values:
+        print("  TEST_DATABASE_URL (built from the new database password)")
     if skipped:
         print("Left blank for you to fill in:")
         for key in skipped:

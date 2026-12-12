@@ -41,6 +41,15 @@ def get_session_factory():
     return _SessionLocal
 
 
+def reset_engine() -> None:
+    """Drop the cached engine and session factory so the next call rebuilds them."""
+    global _engine, _SessionLocal
+    if _engine is not None:
+        _engine.dispose()
+    _engine = None
+    _SessionLocal = None
+
+
 def init_db() -> None:
     """Dev-only bootstrap. Prefer: alembic upgrade head."""
     Base.metadata.create_all(bind=get_engine())

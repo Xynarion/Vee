@@ -172,7 +172,7 @@ pytest tests/test_lab_contract.py tests/test_lab_evaluate.py tests/test_lab_api.
        tests/test_roles.py tests/test_lab_theme.py
 ```
 
-These need `DATABASE_URL` pointing at a migrated Postgres.
+These need Postgres. Pytest uses `progress_memory_test`, created automatically, and never writes to the app database named by `DATABASE_URL`.
 
 Browser checks (`tests/test_browser_escaping.py`) start the real Lab and Inspector and drive Chromium to confirm hostile text stays text. They need the dev requirements and a Chromium build:
 

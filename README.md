@@ -103,6 +103,8 @@ alembic upgrade head
 pytest
 ```
 
+Pytest uses `progress_memory_test`, created and migrated automatically. It never writes to the app database named by `DATABASE_URL`. Set `TEST_DATABASE_URL` in `.env` if you want a different test database; the name must end with `_test` and must not match the live database.
+
 Stop the stack: `docker compose down` (add `-v` to wipe the Postgres volume, which also wipes Lab experiments and traces, because they live in the same Postgres).
 
 ## M2 — Communication: Telegram Bot
