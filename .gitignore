@@ -27,5 +27,8 @@ docs/voice.md
 # Local demo seed (not part of the product)
 scripts/seed_founder_progress.py
 
+# Local working notes; never push
+TODO.md
+
 # Editor / refactor local state
 .ropeproject/
