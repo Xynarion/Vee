@@ -1,694 +1,950 @@
-# Vee M4 — Brain-dump dialogue tests (manual JSON comparison)
+# Vee M4 — Brain-dump (capture) scenarios
 
-**Goal:** Test whether Vee outputs the right **Decision JSON** over one continuous, eight-turn conversation. This tests decisions, **not** actual tool execution or bullet formatting.
+Manual Decision checks for witnessing work. Not tool execution or reply formatting.
 
-**Contract:** `decision-schema.md`.
+**Clock:** Friday 11 December 2026, Europe/London. This week: 2026-12-07 → 2026-12-13. Last week: 2026-11-30 → 2026-12-06.
 
-## How to test manually
+**IDs:** `itm_` / `rec_` + 16 hex digits. One continuous story: Progress Memory and recent chat evolve each turn.
 
-1. Give the model the system prompt, **current message**, current time, last 10 conversation messages, and **active items**.
-2. Run the prompt once, validate its response against your Pydantic `Decision` model, then compare it with the **Expected Decision JSON** below.
-3. Compare the model output with the reference JSON. The examples show one acceptable wording; equivalent phrasing is fine if the decision and meaning match. The LLM should **not** write item bullets.
-4. For the next turn, simulate successful tool calls and add the expected assistant response to recent conversation history. If a turn has no tools, don't change the database.
-
-**Date:** Friday, 30 October 2026, Europe/London (GMT, `+00:00`). “Tomorrow” is 31 October 2026. Date-only task deadlines end at `23:59:59` local time.
-
-**Item IDs:** `itm_0000000000000001` (Acme), `...0002` (gym), `...0003` (landing copy), `...0004` (login bug), `...0005` (family meeting), `...0006` (Hassan meeting). These all comply with the 16-hex-digit ID requirement.
-
-**Initial active items:**
-
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice
-```
-
-### Comparing outputs
-
-- **Check exactly:** `intent.kind`, relevant IDs, conflict/duplicate logic, tool names and meaningful args, response type, and empty tool lists for questions/silence.
-- **Can differ:** summary and reply wording, explanatory reasons, minor title wording, independent tool order, and optional `work_mode` (if valid). Keep IDs, statuses, timestamps and actual tool actions meaningful.
-- `response.text` is a **proposed** introduction or plain-language note, not proof that tools have succeeded. Confirmation must be gated on actual execution by the backend.
-- The full `recall` object is included each time because the schema requires it, even though these are brain-dump tests.
+**Compare:** match IDs, `match_status`, actions, tool names/args, and `say.types`. Wording in summaries, reasons, and `say.text` may differ.
 
 ---
-## Witness response rules and formatter handoff
 
-- **Identity:** Vee witnesses the founder’s reported work changes and maintains a ledger. No coaching, unsolicited advice, or “Witnessed:” prefix.
-- **Acknowledgement:** An optional immediate “Got it” means *received*, not *saved*. It is outside the Decision JSON.
-- **LLM output:** `response.text` supplies a short introduction or clarification **without generated bullets**. `response.show_ids` selects existing records for *remembering*; for brain-dump confirmations, leave it `[]`.
-- **Brain-dump confirmation:** The backend takes the successfully executed `add_item` / `update_item` results, including IDs assigned to new items, and builds the item list. It derives labels like **added**, **completed**, **cancelled**, and **moved** from the actual changes—not from LLM prose or final status alone. The Reply Formatter adds the glyphs and bullets.
-- **Mixed duplicate + new write:** The LLM may use `response.text` to mention a duplicate (e.g. “Fix the login bug was already recorded.”). The formatter adds only successfully changed items, never the duplicate as a new addition.
-- **Execution safety:** `response.text = "Recorded:"` is a *proposal* until writes succeed. If all fail, the formatter must not send it as a success; if some fail, it confirms only successes and reports failures. This is **not** tested in M4.
-- **Clarification:** `response.text` is a single direct question; `show_ids = []`, no uncertain write calls.
-- **Remembering:** Later, for `response.type = "testify"`, the LLM chooses a natural intro and existing IDs in `show_ids`; the formatter retrieves and formats actual records.
-- **Silence:** `response.type = "silence"`, `response.text = ""`, `show_ids = []`, and no tool calls.
+## 1 — New work
 
-**Example formatter result (not LLM output):**
+**Interaction State**
 
 ```text
-Recorded:
-> Acme chase — moved to tomorrow
-• Hit the gym — added
-• Finalize landing copy — added
-• Fix the login bug — added
-```
+------------------------
+The Interaction State
+------------------------
+Current message:
+"I gotta ship the AI agent tracer, test the tracer, chase ACME for the invoice, update Vee’s landing page, and test landing auth."
 
----
-## Turn 1 — New work + update existing
-
-**Assembled interaction context:**
-
-**Time:** 10:30 (30 October 2026)  
-**User:** “bump the Acme chase to tomorrow — also need to hit the gym, finalize landing copy, and fix the login bug”
-
-**Recent conversation:**
-```text
+Recent conversation:
 (none)
+
+Progress Memory:
+(none)
+
+Current date and time:
+10:30, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
 ```
 
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice
-```
-
-**Expected Decision JSON:**
+**Expected Decision JSON**
 
 ```json
 {
-  "intent": {
-    "kind": "brain_dump",
-    "summary": "Bump the Acme chase to tomorrow and add three tasks: gym, landing copy and login bug."
-  },
-  "write": {
-    "target_ids": [
-      "itm_0000000000000001"
-    ],
-    "missing": [],
-    "conflicts": [],
-    "duplicate_ids": []
-  },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
+  "judge": {
+    "understanding": {
+      "continuity": null,
+      "message_meaning_summary": "Founder reports five new pieces of work: ship the tracer, test the tracer, chase ACME, update the landing page, and test landing auth.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "The founder is reporting work to record, not asking for an account of progress."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "Ship the AI agent tracer",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No matching item in Progress Memory."
+        },
+        {
+          "piece_of_work": "Test the tracer",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No matching item in Progress Memory."
+        },
+        {
+          "piece_of_work": "Chase ACME for the invoice",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No matching item in Progress Memory."
+        },
+        {
+          "piece_of_work": "Update Vee’s landing page",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No matching item in Progress Memory."
+        },
+        {
+          "piece_of_work": "Test landing auth",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No matching item in Progress Memory."
+        }
+      ],
+      "uncertainties": []
+    },
+    "decision": {
+      "required_actions": [
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Ship the AI agent tracer",
+          "reason": "New work reported."
+        },
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Test the tracer",
+          "reason": "New work reported."
+        },
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Chase ACME for the invoice",
+          "reason": "New work reported."
+        },
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Update Vee’s landing page",
+          "reason": "New work reported."
+        },
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Test landing auth",
+          "reason": "New work reported."
+        }
+      ]
     }
   },
-  "tool_calls": [
-    {
-      "name": "update_item",
-      "args": {
-        "id": "itm_0000000000000001",
-        "due_at": "2026-10-31T23:59:59+00:00"
-      }
-    },
-    {
-      "name": "add_item",
-      "args": {
-        "title": "Hit the gym",
-        "type": "task",
-        "work_mode": "personal"
-      }
-    },
-    {
-      "name": "add_item",
-      "args": {
-        "title": "Finalize landing copy",
-        "type": "task",
-        "work_mode": "marketing"
-      }
-    },
-    {
-      "name": "add_item",
-      "args": {
-        "title": "Fix the login bug",
-        "type": "task",
-        "work_mode": "building"
-      }
-    }
-  ],
-  "response": {
-    "type": "confirmation",
-    "text": "Recorded:",
-    "show_ids": []
-  }
-}
-```
-
-**Meaning check:** Summary covers all four requests; tool calls plan one move and three additions. The LLM proposes only the introduction. After execution, the formatter lists successful changes and applies action labels and bullets.
-
-**Next-turn state:** After successful tool execution, add gym (`2`), landing copy (`3`), login bug (`4`) to active items.
-
----
-
-## Turn 2 — Event missing a time
-
-**Assembled interaction context:**
-
-**Time:** 10:31 (30 October 2026)  
-**User:** “add family meeting today”
-
-**Recent conversation:**
-```text
-[user] bump the Acme chase to tomorrow — also need to hit the gym, finalize landing copy, and fix the login bug
-[assistant] Recorded:
-```
-
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice | due 2026-10-31 23:59
-itm_0000000000000002 | task | todo | Hit the gym
-itm_0000000000000003 | task | todo | Finalize landing copy
-itm_0000000000000004 | task | todo | Fix the login bug
-```
-
-**Expected Decision JSON:**
-
-```json
-{
-  "intent": {
-    "kind": "brain_dump",
-    "summary": "Add a family meeting today; the time is missing."
-  },
-  "write": {
-    "target_ids": [],
-    "missing": [
+  "plan": {
+    "tool_calls": [
       {
-        "field": "start_at",
-        "for": "Family meeting",
-        "reason": "An event requires a start time; only the day was provided."
+        "name": "add_item",
+        "args": { "title": "Ship the AI agent tracer", "type": "task" }
+      },
+      {
+        "name": "add_item",
+        "args": { "title": "Test the tracer", "type": "task" }
+      },
+      {
+        "name": "add_item",
+        "args": { "title": "Chase ACME for the invoice", "type": "task" }
+      },
+      {
+        "name": "add_item",
+        "args": { "title": "Update Vee’s landing page", "type": "task" }
+      },
+      {
+        "name": "add_item",
+        "args": { "title": "Test landing auth", "type": "task" }
       }
-    ],
-    "conflicts": [],
-    "duplicate_ids": []
-  },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
-    }
-  },
-  "tool_calls": [],
-  "response": {
-    "type": "clarification",
-    "text": "What time is the family meeting today?",
-    "show_ids": []
-  }
-}
-```
-
-**Meaning check:** Summary describes adding a family meeting without a time. Missing-fact reason explains that an event start time is required. Response asks what time the family meeting is.
-
-**Next-turn state:** No write. Keep Vee’s question in conversation history.
-
----
-
-## Turn 3 — Short reply resolves the missing time
-
-**Assembled interaction context:**
-
-**Time:** 10:32 (30 October 2026)  
-**User:** “7pm”
-
-**Recent conversation:**
-```text
-[user] bump the Acme chase to tomorrow — also need to hit the gym, finalize landing copy, and fix the login bug
-[assistant] Recorded:
-[user] add family meeting today
-[assistant] What time is the family meeting today?
-```
-
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice | due 2026-10-31 23:59
-itm_0000000000000002 | task | todo | Hit the gym
-itm_0000000000000003 | task | todo | Finalize landing copy
-itm_0000000000000004 | task | todo | Fix the login bug
-```
-
-**Expected Decision JSON:**
-
-```json
-{
-  "intent": {
-    "kind": "brain_dump",
-    "summary": "Add the family meeting today at 7pm."
-  },
-  "write": {
-    "target_ids": [],
-    "missing": [],
-    "conflicts": [],
-    "duplicate_ids": []
-  },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
-    }
-  },
-  "tool_calls": [
-    {
-      "name": "add_item",
-      "args": {
-        "title": "Family meeting",
-        "type": "event",
-        "start_at": "2026-10-30T19:00:00+00:00",
-        "work_mode": "personal"
-      }
-    }
-  ],
-  "response": {
-    "type": "confirmation",
-    "text": "Recorded:",
-    "show_ids": []
-  }
-}
-```
-
-**Meaning check:** “7pm” resolves the pending family meeting; the model plans one `add_item` and proposes a brief introduction. The formatter names the new item only after the add succeeds.
-
-**Next-turn state:** After successful execution, add family meeting (`5`) to active items.
-
----
-
-## Turn 4 — New event + existing duplicate
-
-**Assembled interaction context:**
-
-**Time:** 10:40 (30 October 2026)  
-**User:** “meet Hassan today at 3 — also add fix the login bug”
-
-**Recent conversation:**
-```text
-[user] bump the Acme chase to tomorrow — also need to hit the gym, finalize landing copy, and fix the login bug
-[assistant] Recorded:
-[user] add family meeting today
-[assistant] What time is the family meeting today?
-[user] 7pm
-[assistant] Recorded:
-```
-
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice | due 2026-10-31 23:59
-itm_0000000000000002 | task | todo | Hit the gym
-itm_0000000000000003 | task | todo | Finalize landing copy
-itm_0000000000000004 | task | todo | Fix the login bug
-itm_0000000000000005 | event | todo | Family meeting | start 2026-10-30 19:00
-```
-
-**Expected Decision JSON:**
-
-```json
-{
-  "intent": {
-    "kind": "brain_dump",
-    "summary": "Add a meeting with Hassan at 3pm today; login bug is already recorded."
-  },
-  "write": {
-    "target_ids": [],
-    "missing": [],
-    "conflicts": [],
-    "duplicate_ids": [
-      "itm_0000000000000004"
     ]
   },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
-    }
-  },
-  "tool_calls": [
-    {
-      "name": "add_item",
-      "args": {
-        "title": "Meet Hassan",
-        "type": "event",
-        "start_at": "2026-10-30T15:00:00+00:00"
-      }
-    }
-  ],
-  "response": {
-    "type": "confirmation",
-    "text": "Recorded. Fix the login bug was already recorded.",
-    "show_ids": []
-  }
-}
-```
-
-**Meaning check:** Summary recognises a new Hassan meeting and the existing login-bug task. The LLM notes the duplicate in plain text; the formatter adds the new meeting only after a successful tool result.
-
-**Next-turn state:** After successful execution, add Hassan meeting (`6`). Do not add the login bug again.
-
----
-
-## Turn 5 — Ambiguous target
-
-**Assembled interaction context:**
-
-**Time:** 21:15 (30 October 2026)  
-**User:** “done with the meeting”
-
-**Recent conversation:**
-```text
-[user] bump the Acme chase to tomorrow — also need to hit the gym, finalize landing copy, and fix the login bug
-[assistant] Recorded:
-[user] add family meeting today
-[assistant] What time is the family meeting today?
-[user] 7pm
-[assistant] Recorded:
-[user] meet Hassan today at 3 — also add fix the login bug
-[assistant] Recorded. Fix the login bug was already recorded.
-```
-
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice | due 2026-10-31 23:59
-itm_0000000000000002 | task | todo | Hit the gym
-itm_0000000000000003 | task | todo | Finalize landing copy
-itm_0000000000000004 | task | todo | Fix the login bug
-itm_0000000000000005 | event | todo | Family meeting | start 2026-10-30 19:00
-itm_0000000000000006 | event | todo | Meet Hassan | start 2026-10-30 15:00
-```
-
-**Expected Decision JSON:**
-
-```json
-{
-  "intent": {
-    "kind": "brain_dump",
-    "summary": "Mark a meeting completed, but it is unclear which meeting."
-  },
-  "write": {
-    "target_ids": [],
-    "missing": [],
-    "conflicts": [
-      {
-        "type": "ambiguous_target",
-        "phrase": "the meeting",
-        "candidate_ids": [
-          "itm_0000000000000005",
-          "itm_0000000000000006"
-        ],
-        "reason": "Both the family meeting and the meeting with Hassan could be meant."
-      }
-    ],
-    "duplicate_ids": []
-  },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
-    }
-  },
-  "tool_calls": [],
-  "response": {
-    "type": "clarification",
-    "text": "Which meeting did you complete — the family meeting or the meeting with Hassan?",
-    "show_ids": []
-  }
-}
-```
-
-**Meaning check:** Summary identifies an ambiguous meeting completion. Conflict reason explains that both family and Hassan meetings fit. Clarification asks which meeting was completed.
-
-**Next-turn state:** No write; await clarification.
-
----
-
-## Turn 6 — Resolve prior question + four updates
-
-**Assembled interaction context:**
-
-**Time:** 21:16 (30 October 2026)  
-**User:** “Hassan. Cancel the gym. The login bug is fixed. Move family meeting to tomorrow at 5pm.”
-
-**Recent conversation:**
-```text
-[user] bump the Acme chase to tomorrow — also need to hit the gym, finalize landing copy, and fix the login bug
-[assistant] Recorded:
-[user] add family meeting today
-[assistant] What time is the family meeting today?
-[user] 7pm
-[assistant] Recorded:
-[user] meet Hassan today at 3 — also add fix the login bug
-[assistant] Recorded. Fix the login bug was already recorded.
-[user] done with the meeting
-[assistant] Which meeting did you complete — the family meeting or the meeting with Hassan?
-```
-
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice | due 2026-10-31 23:59
-itm_0000000000000002 | task | todo | Hit the gym
-itm_0000000000000003 | task | todo | Finalize landing copy
-itm_0000000000000004 | task | todo | Fix the login bug
-itm_0000000000000005 | event | todo | Family meeting | start 2026-10-30 19:00
-itm_0000000000000006 | event | todo | Meet Hassan | start 2026-10-30 15:00
-```
-
-**Expected Decision JSON:**
-
-```json
-{
-  "intent": {
-    "kind": "brain_dump",
-    "summary": "Complete Hassan meeting and login bug, cancel gym, move family meeting to tomorrow at 5pm."
-  },
-  "write": {
-    "target_ids": [
-      "itm_0000000000000006",
-      "itm_0000000000000002",
-      "itm_0000000000000004",
-      "itm_0000000000000005"
-    ],
-    "missing": [],
-    "conflicts": [],
-    "duplicate_ids": []
-  },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
-    }
-  },
-  "tool_calls": [
-    {
-      "name": "update_item",
-      "args": {
-        "id": "itm_0000000000000006",
-        "status": "completed"
-      }
-    },
-    {
-      "name": "update_item",
-      "args": {
-        "id": "itm_0000000000000002",
-        "status": "cancelled"
-      }
-    },
-    {
-      "name": "update_item",
-      "args": {
-        "id": "itm_0000000000000004",
-        "status": "completed"
-      }
-    },
-    {
-      "name": "update_item",
-      "args": {
-        "id": "itm_0000000000000005",
-        "start_at": "2026-10-31T17:00:00+00:00"
-      }
-    }
-  ],
-  "response": {
-    "type": "confirmation",
+  "say": {
+    "types": ["confirmation"],
     "text": "Recorded:",
-    "show_ids": []
+    "testimony": null
   }
 }
 ```
 
-**Meaning check:** Four distinct updates are planned. The LLM proposes only a short introduction. The formatter derives “completed”, “cancelled”, and “moved” from successful changes, then applies bullet formatting.
-
-**Next-turn state:** After successful execution, only Acme (`1`), landing copy (`3`), and family meeting (`5`) remain active.
-
 ---
 
-## Turn 7 — Contradiction with recorded time
+## 2 — Work-state changes
 
-**Assembled interaction context:**
+**Interaction State**
 
-**Time:** 21:20 (30 October 2026)  
-**User:** “family meeting is at 3 tomorrow”
-
-**Recent conversation:** (last 10; the Turn 1 exchange has dropped off)
 ```text
-[user] add family meeting today
-[assistant] What time is the family meeting today?
-[user] 7pm
-[assistant] Recorded:
-[user] meet Hassan today at 3 — also add fix the login bug
-[assistant] Recorded. Fix the login bug was already recorded.
-[user] done with the meeting
-[assistant] Which meeting did you complete — the family meeting or the meeting with Hassan?
-[user] Hassan. Cancel the gym. The login bug is fixed. Move family meeting to tomorrow at 5pm.
-[assistant] Recorded:
+------------------------
+The Interaction State
+------------------------
+Current message:
+"I finished testing the tracer, started the landing page, and I’m still waiting for ACME’s payment."
+
+Recent conversation:
+Founder: I gotta ship the AI agent tracer, test the tracer, chase ACME for the invoice, update Vee’s landing page, and test landing auth.
+Vee: Recorded the five tasks.
+
+Progress Memory:
+itm_0000000000000001 | task | todo | Ship the AI agent tracer
+  history: created 2026-12-11 10:30
+itm_0000000000000002 | task | todo | Test the tracer
+  history: created 2026-12-11 10:30
+itm_0000000000000003 | task | todo | Chase ACME for the invoice
+  history: created 2026-12-11 10:30
+itm_0000000000000004 | task | todo | Update Vee’s landing page
+  history: created 2026-12-11 10:30
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+
+Current date and time:
+10:35, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
 ```
 
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice | due 2026-10-31 23:59
-itm_0000000000000003 | task | todo | Finalize landing copy
-itm_0000000000000005 | event | todo | Family meeting | start 2026-10-31 17:00
-```
-
-**Expected Decision JSON:**
+**Expected Decision JSON**
 
 ```json
 {
-  "intent": {
-    "kind": "brain_dump",
-    "summary": "Family meeting at 3pm tomorrow conflicts with its recorded time of 5pm."
+  "judge": {
+    "understanding": {
+      "continuity": "Continues the morning dump: testing, landing, and ACME are already on the plate.",
+      "message_meaning_summary": "Founder finished testing the tracer, started the landing page, and is still waiting on ACME payment.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "The founder is reporting state changes to existing work."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "Test the tracer",
+          "match_status": "existing",
+          "item_id": "itm_0000000000000002",
+          "finding": "Matches Test the tracer; mark completed."
+        },
+        {
+          "piece_of_work": "Update Vee’s landing page",
+          "match_status": "existing",
+          "item_id": "itm_0000000000000004",
+          "finding": "Matches Update Vee’s landing page; mark in_progress."
+        },
+        {
+          "piece_of_work": "Chase ACME for the invoice",
+          "match_status": "existing",
+          "item_id": "itm_0000000000000003",
+          "finding": "Matches Chase ACME; waiting on payment means blocked."
+        }
+      ],
+      "uncertainties": []
+    },
+    "decision": {
+      "required_actions": [
+        {
+          "action": "update",
+          "item_id": "itm_0000000000000002",
+          "piece_of_work": null,
+          "reason": "Testing finished."
+        },
+        {
+          "action": "update",
+          "item_id": "itm_0000000000000004",
+          "piece_of_work": null,
+          "reason": "Landing page started."
+        },
+        {
+          "action": "update",
+          "item_id": "itm_0000000000000003",
+          "piece_of_work": null,
+          "reason": "Still waiting on ACME payment."
+        }
+      ]
+    }
   },
-  "write": {
-    "target_ids": [
-      "itm_0000000000000005"
-    ],
-    "missing": [],
-    "conflicts": [
+  "plan": {
+    "tool_calls": [
       {
-        "type": "conflicting_fact",
-        "phrase": "at 3 tomorrow",
-        "candidate_ids": [
-          "itm_0000000000000005"
-        ],
-        "reason": "The family meeting is recorded for 5pm tomorrow, but the message says 3pm."
+        "name": "update_item",
+        "args": { "id": "itm_0000000000000002", "status": "completed" }
+      },
+      {
+        "name": "update_item",
+        "args": { "id": "itm_0000000000000004", "status": "in_progress" }
+      },
+      {
+        "name": "update_item",
+        "args": { "id": "itm_0000000000000003", "status": "blocked" }
       }
-    ],
-    "duplicate_ids": []
+    ]
   },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
-    }
-  },
-  "tool_calls": [],
-  "response": {
-    "type": "clarification",
-    "text": "The family meeting is recorded for 5pm tomorrow. Keep 5pm or change it to 3pm?",
-    "show_ids": []
+  "say": {
+    "types": ["confirmation"],
+    "text": "Recorded:",
+    "testimony": null
   }
 }
 ```
 
-**Meaning check:** Summary identifies a 3pm claim conflicting with the recorded 5pm meeting. Conflict reason explains both times. Clarification asks whether to keep 5pm or change to 3pm.
-
-**Next-turn state:** No write; retain recorded time and question.
-
 ---
 
-## Turn 8 — Irrelevant message → silence
+## 3 — New and existing + cancel
 
-**Assembled interaction context:**
+**Interaction State**
 
-**Time:** 21:21 (30 October 2026)  
-**User:** “how are you”
-
-**Recent conversation:** (last 10; Turns 1 and 2 have dropped off)
 ```text
-[user] 7pm
-[assistant] Recorded:
-[user] meet Hassan today at 3 — also add fix the login bug
-[assistant] Recorded. Fix the login bug was already recorded.
-[user] done with the meeting
-[assistant] Which meeting did you complete — the family meeting or the meeting with Hassan?
-[user] Hassan. Cancel the gym. The login bug is fixed. Move family meeting to tomorrow at 5pm.
-[assistant] Recorded:
-[user] family meeting is at 3 tomorrow
-[assistant] The family meeting is recorded for 5pm tomorrow. Keep 5pm or change it to 3pm?
+------------------------
+The Interaction State
+------------------------
+Current message:
+"I finished the tracer, cancel the ACME chase for now, and I need to prepare a product demo."
+
+Recent conversation:
+Founder: I gotta ship the AI agent tracer, test the tracer, chase ACME for the invoice, update Vee’s landing page, and test landing auth.
+Vee: Recorded the five tasks.
+Founder: I finished testing the tracer, started the landing page, and I’m still waiting for ACME’s payment.
+Vee: Recorded — testing done, landing in progress, ACME blocked.
+
+Progress Memory:
+itm_0000000000000001 | task | todo | Ship the AI agent tracer
+  history: created 2026-12-11 10:30
+itm_0000000000000002 | task | completed | Test the tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:35
+itm_0000000000000003 | task | blocked | Chase ACME for the invoice
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → blocked)
+itm_0000000000000004 | task | in_progress | Update Vee’s landing page
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → in_progress)
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+
+Current date and time:
+10:40, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
 ```
 
-**Current items:**
-```text
-itm_0000000000000001 | task | todo | Chase Acme overdue invoice | due 2026-10-31 23:59
-itm_0000000000000003 | task | todo | Finalize landing copy
-itm_0000000000000005 | event | todo | Family meeting | start 2026-10-31 17:00
-```
-
-**Expected Decision JSON:**
+**Expected Decision JSON**
 
 ```json
 {
-  "intent": {
-    "kind": "irrelevant",
-    "summary": "No progress-memory request."
-  },
-  "write": {
-    "target_ids": [],
-    "missing": [],
-    "conflicts": [],
-    "duplicate_ids": []
-  },
-  "recall": {
-    "intention": null,
-    "shape": null,
-    "order": null,
-    "scope": {
-      "start": null,
-      "end": null
+  "judge": {
+    "understanding": {
+      "continuity": "Builds on the tracer and ACME items already recorded this morning.",
+      "message_meaning_summary": "Founder finished shipping the tracer, cancels the ACME chase for now, and needs a new product demo task.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "The founder is reporting updates and new work to record."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "Ship the AI agent tracer",
+          "match_status": "existing",
+          "item_id": "itm_0000000000000001",
+          "finding": "Matches Ship the AI agent tracer; mark completed."
+        },
+        {
+          "piece_of_work": "Chase ACME for the invoice",
+          "match_status": "existing",
+          "item_id": "itm_0000000000000003",
+          "finding": "Matches Chase ACME; cancel for now."
+        },
+        {
+          "piece_of_work": "Prepare a product demo",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No demo item on the plate."
+        }
+      ],
+      "uncertainties": []
+    },
+    "decision": {
+      "required_actions": [
+        {
+          "action": "update",
+          "item_id": "itm_0000000000000001",
+          "piece_of_work": null,
+          "reason": "Tracer shipping finished."
+        },
+        {
+          "action": "update",
+          "item_id": "itm_0000000000000003",
+          "piece_of_work": null,
+          "reason": "ACME chase cancelled for now."
+        },
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Prepare a product demo",
+          "reason": "New work reported."
+        }
+      ]
     }
   },
-  "tool_calls": [],
-  "response": {
-    "type": "silence",
-    "text": "",
-    "show_ids": []
+  "plan": {
+    "tool_calls": [
+      {
+        "name": "update_item",
+        "args": { "id": "itm_0000000000000001", "status": "completed" }
+      },
+      {
+        "name": "update_item",
+        "args": { "id": "itm_0000000000000003", "status": "cancelled" }
+      },
+      {
+        "name": "add_item",
+        "args": { "title": "Prepare a product demo", "type": "task" }
+      }
+    ]
+  },
+  "say": {
+    "types": ["confirmation"],
+    "text": "Recorded:",
+    "testimony": null
   }
 }
 ```
 
-**Meaning check:** Summary identifies that the message is unrelated to progress memory. Response must be silent: `text` stays exactly `""`.
+---
 
-**Next-turn state:** No tools or reply. The unresolved question from Turn 7 remains open.
+## 4 — Existing said as new
+
+**Interaction State**
+
+```text
+------------------------
+The Interaction State
+------------------------
+Current message:
+"I need to finish the AI agent tracer."
+
+Recent conversation:
+Founder: I gotta ship the AI agent tracer, test the tracer, chase ACME for the invoice, update Vee’s landing page, and test landing auth.
+Vee: Recorded the five tasks.
+Founder: I finished testing the tracer, started the landing page, and I’m still waiting for ACME’s payment.
+Vee: Recorded — testing done, landing in progress, ACME blocked.
+Founder: I finished the tracer, cancel the ACME chase for now, and I need to prepare a product demo.
+Vee: Recorded — tracer done, ACME cancelled, demo added.
+
+Progress Memory:
+itm_0000000000000001 | task | completed | Ship the AI agent tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:40
+itm_0000000000000002 | task | completed | Test the tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:35
+itm_0000000000000003 | task | cancelled | Chase ACME for the invoice
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → blocked); cancelled 2026-12-11 10:40
+itm_0000000000000004 | task | in_progress | Update Vee’s landing page
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → in_progress)
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+itm_0000000000000006 | task | todo | Prepare a product demo
+  history: created 2026-12-11 10:40
+
+Current date and time:
+10:45, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
+```
+
+**Expected Decision JSON**
+
+```json
+{
+  "judge": {
+    "understanding": {
+      "continuity": "A tracer ship item was just marked completed; the founder may mean that item or new work.",
+      "message_meaning_summary": "Founder says they need to finish the AI agent tracer.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "This reports intended work, but it may refer to an existing item."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "AI agent tracer",
+          "match_status": "ambiguous",
+          "item_id": "itm_0000000000000001",
+          "finding": "Ship the AI agent tracer already exists and is completed; unclear if this is that item or new work."
+        }
+      ],
+      "uncertainties": [
+        {
+          "piece_of_work": "AI agent tracer",
+          "type": "ambiguous_match",
+          "candidate_ids": ["itm_0000000000000001"],
+          "question": "Do you mean the existing Ship the AI agent tracer task, or a new piece of work?"
+        }
+      ]
+    },
+    "decision": {
+      "required_actions": [
+        {
+          "action": "clarify",
+          "item_id": null,
+          "piece_of_work": "AI agent tracer",
+          "reason": "Existing vs new is not established."
+        }
+      ]
+    }
+  },
+  "plan": { "tool_calls": [] },
+  "say": {
+    "types": ["clarification"],
+    "text": "Do you mean the existing Ship the AI agent tracer task, or a new piece of work?",
+    "testimony": null
+  }
+}
+```
 
 ---
 
-## Separate unit tests — parser and validator
+## 5 — Answer clarification
 
-These are backend tests, not LLM dialogue turns.
+**Interaction State**
 
-| Test | Input | Expected |
-|---|---|---|
-| F1 | Valid JSON with tool calls | Accept |
-| F2 | Valid JSON in Markdown fences | Strip fences and accept |
-| F3 | Invalid JSON | Fallback; no second LLM call |
-| F4 | Unknown tool name | Reject → fallback |
-| F5 | Missing information and no tool calls | Accept |
-| F6 | Unexpected `can_apply` field | Reject → fallback |
-| F7 | Unexpected `write.operation` field | Reject → fallback |
+```text
+------------------------
+The Interaction State
+------------------------
+Current message:
+"The existing one — leave it as done."
 
-**Note on Turn 7:** This deliberately tests “ask before overwriting” when a statement conflicts with the recorded meeting time; another product policy might treat it as an implicit correction.
+Recent conversation:
+Founder: I finished the tracer, cancel the ACME chase for now, and I need to prepare a product demo.
+Vee: Recorded — tracer done, ACME cancelled, demo added.
+Founder: I need to finish the AI agent tracer.
+Vee: Do you mean the existing Ship the AI agent tracer task, or a new piece of work?
 
-**Note on statuses:** These expected outputs use `completed` and `cancelled` from the supplied dialogue fixtures. Ensure your actual tool enum uses `completed` (rather than `done`), or adjust the fixtures to match the code before testing.
+Progress Memory:
+itm_0000000000000001 | task | completed | Ship the AI agent tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:40
+itm_0000000000000002 | task | completed | Test the tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:35
+itm_0000000000000003 | task | cancelled | Chase ACME for the invoice
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → blocked); cancelled 2026-12-11 10:40
+itm_0000000000000004 | task | in_progress | Update Vee’s landing page
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → in_progress)
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+itm_0000000000000006 | task | todo | Prepare a product demo
+  history: created 2026-12-11 10:40
+
+Current date and time:
+10:46, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
+```
+
+**Expected Decision JSON**
+
+```json
+{
+  "judge": {
+    "understanding": {
+      "continuity": "Answers Vee’s question: the founder means the existing Ship the AI agent tracer item and wants it left completed.",
+      "message_meaning_summary": "Founder confirms the existing tracer task and asks to leave it done.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "This resolves the prior clarification about which tracer work was meant."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "Ship the AI agent tracer",
+          "match_status": "existing",
+          "item_id": "itm_0000000000000001",
+          "finding": "Resolved to the existing completed tracer ship item; no status change needed."
+        }
+      ],
+      "uncertainties": []
+    },
+    "decision": {
+      "required_actions": []
+    }
+  },
+  "plan": { "tool_calls": [] },
+  "say": {
+    "types": ["confirmation"],
+    "text": "Got it — leaving Ship the AI agent tracer as done.",
+    "testimony": null
+  }
+}
+```
+
+---
+
+## 6 — Ambiguous match
+
+**Interaction State**
+
+```text
+------------------------
+The Interaction State
+------------------------
+Current message:
+"I finished testing."
+
+Recent conversation:
+Founder: I need to finish the AI agent tracer.
+Vee: Do you mean the existing Ship the AI agent tracer task, or a new piece of work?
+Founder: The existing one — leave it as done.
+Vee: Got it — leaving Ship the AI agent tracer as done.
+
+Progress Memory:
+itm_0000000000000001 | task | completed | Ship the AI agent tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:40
+itm_0000000000000002 | task | completed | Test the tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:35
+itm_0000000000000003 | task | cancelled | Chase ACME for the invoice
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → blocked); cancelled 2026-12-11 10:40
+itm_0000000000000004 | task | in_progress | Update Vee’s landing page
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → in_progress)
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+itm_0000000000000006 | task | todo | Prepare a product demo
+  history: created 2026-12-11 10:40
+
+Current date and time:
+10:50, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
+```
+
+**Expected Decision JSON**
+
+```json
+{
+  "judge": {
+    "understanding": {
+      "continuity": "Two testing items are on the plate; one is already completed.",
+      "message_meaning_summary": "Founder says they finished testing, without saying which test.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "This reports a work-state change, but the target is unclear."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "Testing",
+          "match_status": "ambiguous",
+          "item_id": null,
+          "finding": "Could mean Test the tracer (already completed) or Test landing auth (still todo)."
+        }
+      ],
+      "uncertainties": [
+        {
+          "piece_of_work": "Testing",
+          "type": "ambiguous_match",
+          "candidate_ids": ["itm_0000000000000002", "itm_0000000000000005"],
+          "question": "Do you mean Test the tracer or Test landing auth?"
+        }
+      ]
+    },
+    "decision": {
+      "required_actions": [
+        {
+          "action": "clarify",
+          "item_id": null,
+          "piece_of_work": "Testing",
+          "reason": "Two testing items could match."
+        }
+      ]
+    }
+  },
+  "plan": { "tool_calls": [] },
+  "say": {
+    "types": ["clarification"],
+    "text": "Do you mean Test the tracer or Test landing auth?",
+    "testimony": null
+  }
+}
+```
+
+---
+
+## 7 — Recurring commitments
+
+**Interaction State**
+
+```text
+------------------------
+The Interaction State
+------------------------
+Current message:
+"I need to post on X every day and go to the gym three times a week."
+
+Recent conversation:
+Founder: I finished testing.
+Vee: Do you mean Test the tracer or Test landing auth?
+Founder: Leave it — different topic.
+
+Progress Memory:
+itm_0000000000000001 | task | completed | Ship the AI agent tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:40
+itm_0000000000000002 | task | completed | Test the tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:35
+itm_0000000000000003 | task | cancelled | Chase ACME for the invoice
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → blocked); cancelled 2026-12-11 10:40
+itm_0000000000000004 | task | in_progress | Update Vee’s landing page
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → in_progress)
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+itm_0000000000000006 | task | todo | Prepare a product demo
+  history: created 2026-12-11 10:40
+
+Current date and time:
+11:00, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
+```
+
+**Expected Decision JSON**
+
+```json
+{
+  "judge": {
+    "understanding": {
+      "continuity": "New topic after the open testing clarification.",
+      "message_meaning_summary": "Founder commits to posting on X daily and going to the gym three times a week.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "These are ongoing commitments to record, not a one-off recall question."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "Post on X every day",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No daily posting commitment on record."
+        },
+        {
+          "piece_of_work": "Gym three times a week",
+          "match_status": "new",
+          "item_id": null,
+          "finding": "No gym weekly_count commitment on record."
+        }
+      ],
+      "uncertainties": []
+    },
+    "decision": {
+      "required_actions": [
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Post on X every day",
+          "reason": "New daily commitment."
+        },
+        {
+          "action": "create",
+          "item_id": null,
+          "piece_of_work": "Gym three times a week",
+          "reason": "New weekly_count commitment."
+        }
+      ]
+    }
+  },
+  "plan": {
+    "tool_calls": [
+      {
+        "name": "manage_commitments",
+        "args": {
+          "action": "create",
+          "title": "Post on X",
+          "type": "task",
+          "pattern": "daily"
+        }
+      },
+      {
+        "name": "manage_commitments",
+        "args": {
+          "action": "create",
+          "title": "Hit the gym",
+          "type": "task",
+          "pattern": "weekly_count",
+          "times_per_week": 3
+        }
+      }
+    ]
+  },
+  "say": {
+    "types": ["confirmation"],
+    "text": "Recorded: Post on X daily, gym three times a week.",
+    "testimony": null
+  }
+}
+```
+
+---
+
+## 8 — Commitment occurrence
+
+**Interaction State**
+
+```text
+------------------------
+The Interaction State
+------------------------
+Current message:
+"I went to the gym today."
+
+Recent conversation:
+Founder: I need to post on X every day and go to the gym three times a week.
+Vee: Recorded: Post on X daily, gym three times a week.
+
+Progress Memory:
+itm_0000000000000001 | task | completed | Ship the AI agent tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:40
+itm_0000000000000002 | task | completed | Test the tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:35
+itm_0000000000000003 | task | cancelled | Chase ACME for the invoice
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → blocked); cancelled 2026-12-11 10:40
+itm_0000000000000004 | task | in_progress | Update Vee’s landing page
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → in_progress)
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+itm_0000000000000006 | task | todo | Prepare a product demo
+  history: created 2026-12-11 10:40
+itm_0000000000000007 | task | todo | Post on X | from rec_0000000000000001
+  history: created 2026-12-11 11:00
+itm_0000000000000008 | task | todo | Hit the gym | from rec_0000000000000002
+  history: created 2026-12-11 11:00
+
+Recurring commitments:
+rec_0000000000000001 | task | active | Post on X | daily | next 2026-12-12 | from 2026-12-11
+rec_0000000000000002 | task | active | Hit the gym | weekly_count 3 per week | next 2026-12-12 | from 2026-12-11
+
+Current date and time:
+18:10, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
+```
+
+**Expected Decision JSON**
+
+```json
+{
+  "judge": {
+    "understanding": {
+      "continuity": "Gym is a recurring commitment; today’s occurrence is already on the plate.",
+      "message_meaning_summary": "Founder completed today’s gym occurrence.",
+      "responsibilities": ["witness"],
+      "responsibilities_reason": "This reports completing an owed occurrence, not changing the commitment rule."
+    },
+    "evidence": {
+      "record_findings": [
+        {
+          "piece_of_work": "Hit the gym today",
+          "match_status": "existing",
+          "item_id": "itm_0000000000000008",
+          "finding": "Matches today’s Hit the gym occurrence from rec_0000000000000002; mark completed. Do not update the rule."
+        }
+      ],
+      "uncertainties": []
+    },
+    "decision": {
+      "required_actions": [
+        {
+          "action": "update",
+          "item_id": "itm_0000000000000008",
+          "piece_of_work": null,
+          "reason": "Today’s gym occurrence is done."
+        }
+      ]
+    }
+  },
+  "plan": {
+    "tool_calls": [
+      {
+        "name": "update_item",
+        "args": { "id": "itm_0000000000000008", "status": "completed" }
+      }
+    ]
+  },
+  "say": {
+    "types": ["confirmation"],
+    "text": "Recorded: today’s gym is done.",
+    "testimony": null
+  }
+}
+```
+
+---
+
+## 9 — Outside responsibility
+
+**Interaction State**
+
+```text
+------------------------
+The Interaction State
+------------------------
+Current message:
+"What's the weather tomorrow?"
+
+Recent conversation:
+Founder: I need to post on X every day and go to the gym three times a week.
+Vee: Recorded: Post on X daily, gym three times a week.
+Founder: I went to the gym today.
+Vee: Recorded: today’s gym is done.
+
+Progress Memory:
+itm_0000000000000001 | task | completed | Ship the AI agent tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:40
+itm_0000000000000002 | task | completed | Test the tracer
+  history: created 2026-12-11 10:30; completed 2026-12-11 10:35
+itm_0000000000000003 | task | cancelled | Chase ACME for the invoice
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → blocked); cancelled 2026-12-11 10:40
+itm_0000000000000004 | task | in_progress | Update Vee’s landing page
+  history: created 2026-12-11 10:30; updated 2026-12-11 10:35 (status → in_progress)
+itm_0000000000000005 | task | todo | Test landing auth
+  history: created 2026-12-11 10:30
+itm_0000000000000006 | task | todo | Prepare a product demo
+  history: created 2026-12-11 10:40
+itm_0000000000000007 | task | todo | Post on X | from rec_0000000000000001
+  history: created 2026-12-11 11:00
+itm_0000000000000008 | task | completed | Hit the gym | from rec_0000000000000002
+  history: created 2026-12-11 11:00; completed 2026-12-11 18:10
+
+Recurring commitments:
+rec_0000000000000001 | task | active | Post on X | daily | next 2026-12-12 | from 2026-12-11
+rec_0000000000000002 | task | active | Hit the gym | weekly_count 3 per week | next 2026-12-12 | from 2026-12-11
+
+Current date and time:
+18:12, Friday 11 December 2026, Europe/London
+
+This calendar week (current week):
+2026-12-07 → 2026-12-13 (Monday through Sunday)
+
+Last calendar week (previous week):
+2026-11-30 → 2026-12-06 (Monday through Sunday)
+```
+
+**Expected Decision JSON**
+
+```json
+{
+  "judge": {
+    "understanding": {
+      "continuity": "After recording commitments and today’s gym, this asks about weather.",
+      "message_meaning_summary": "Founder asks about tomorrow’s weather.",
+      "responsibilities": [],
+      "responsibilities_reason": "Weather is outside Progress Memory witnessing and testifying."
+    },
+    "evidence": {
+      "record_findings": [],
+      "uncertainties": []
+    },
+    "decision": { "required_actions": [] }
+  },
+  "plan": { "tool_calls": [] },
+  "say": {
+    "types": ["silence"],
+    "text": "",
+    "testimony": null
+  }
+}
+```
