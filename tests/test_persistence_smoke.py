@@ -115,4 +115,4 @@ def test_alembic_version_is_head() -> None:
     with get_engine().connect() as conn:
         row = conn.execute(text("SELECT version_num FROM alembic_version")).fetchone()
     assert row is not None
-    assert row[0] == "20261207_0005"
+    assert row[0] == "20261209_0006"

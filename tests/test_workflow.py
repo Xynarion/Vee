@@ -17,7 +17,7 @@ from lab.domain.fixtures.brain_dump import build_golden_decision, build_golden_d
 from lab.domain.fixtures.commitments import build_golden_decision_08
 from llm.infer import InferenceError, InferenceResult
 from llm.prompt import SYSTEM_PROMPT
-from memory.db import open_db_session
+from memory.db import create_id, open_db_session
 from memory.models import Item, Message, RecurrenceRule, UserChannel
 from workflow import (
     INFERENCE_FAILED_TEXT,
@@ -275,7 +275,22 @@ async def test_testimony_replies_become_a_symbol_list() -> None:
     chat = get_who()
     with make_model_says(build_golden_decision_08()):
         await run(chat, "gym 3 times a week")
-    item = list_items_for(chat)[0]
+    items = list_items_for(chat)
+    if not items:
+        # weekly_count occurrences are created on that week's Sunday, not on earlier days.
+        with open_db_session() as db:
+            db.add(
+                Item(
+                    id=create_id("itm"),
+                    user_id=_read_user_id(db, chat),
+                    type="task",
+                    title="Hit the gym",
+                    status="todo",
+                    flags=[],
+                )
+            )
+        items = list_items_for(chat)
+    item = items[0]
 
     from lab.domain.scenario import golden_remembering_02
 

@@ -15,7 +15,8 @@ from lab.domain.fixtures.remembering import SCENARIO_01 as REMEMBERING_01
 from llm.infer import InferenceResult, infer_decision
 from llm.validate import DecisionValidationError, parse_and_validate
 from memory.db import open_db_session
-from memory.models import Item, ItemHistory, Message, User, UserChannel
+from lab.models.tracer import TraceOperation, TraceTurn
+from memory.models import Item, ItemHistory, Message, RecurrenceRule, RoleChange, User, UserChannel, UserRole
 from memory.repository.ingress import run_ingress_turn
 from memory.domain.snapshots import Turn
 from tools.execute import ToolResult, execute_plan
@@ -61,6 +62,17 @@ def remove_founder(turn: Turn) -> int:
         db.execute(delete(ItemHistory).where(ItemHistory.message_id == turn.message_id))
         if item_ids:
             db.execute(delete(Item).where(Item.id.in_(item_ids)))
+        db.execute(delete(RecurrenceRule).where(RecurrenceRule.user_id == turn.user_id))
+        turn_ids = list(db.scalars(select(TraceTurn.id).where(TraceTurn.user_id == turn.user_id)).all())
+        if turn_ids:
+            db.execute(delete(TraceOperation).where(TraceOperation.turn_id.in_(turn_ids)))
+        db.execute(delete(TraceTurn).where(TraceTurn.user_id == turn.user_id))
+        db.execute(delete(UserRole).where(UserRole.user_id == turn.user_id))
+        db.execute(
+            delete(RoleChange).where(
+                (RoleChange.actor_user_id == turn.user_id) | (RoleChange.target_user_id == turn.user_id)
+            )
+        )
         db.execute(delete(Message).where(Message.user_id == turn.user_id))
         db.execute(delete(UserChannel).where(UserChannel.user_id == turn.user_id))
         db.execute(delete(User).where(User.id == turn.user_id))
